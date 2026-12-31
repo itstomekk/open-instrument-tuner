@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Open Instrument Tuner: free online tuner for guitar, bass, ukulele and strings</title>
+<meta name="description" content="Free tuner in your browser. Play a note and it says tune up or tune down. When the picture of the string stands still, you are in tune. Audio never leaves your device.">
+<link rel="canonical" href="https://itstomekk.github.io/open-instrument-tuner/">
+<meta property="og:title" content="Open Instrument Tuner: see the string stand still">
+<meta property="og:description" content="Play a note. When the string stands still, you are in tune.">
+<meta property="og:image" content="https://itstomekk.github.io/open-instrument-tuner/icons/share.png">
+<meta property="og:url" content="https://itstomekk.github.io/open-instrument-tuner/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#24272d">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="fonts/instrument-sans-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-state="idle">
+
+<main>
+  <section class="stage" aria-label="Tuner">
+    <header class="bar">
+      <h1>Open Instrument Tuner</h1>
+      <div class="pickers">
+        <label><span class="sr">Instrument</span><select id="instrument"></select></label>
+        <label><span class="sr">Tuning</span><select id="tuning"></select></label>
+      </div>
+      <button id="open-settings" class="quiet" type="button">Settings</button>
+    </header>
+
+    <div class="reading">
+      <p class="note" aria-hidden="true"><span id="note">–</span><sup id="accidental"></sup><sub id="octave"></sub></p>
+      <div class="verdict">
+        <p id="verdict" role="status">Ready to listen</p>
+        <p id="detail">Turn on the microphone, then play one string at a time.</p>
+      </div>
+      <dl class="numbers">
+        <div><dt>You</dt><dd id="hz">–</dd></div>
+        <div><dt>Target</dt><dd id="target">–</dd></div>
+      </dl>
+    </div>
+
+    <canvas id="string" class="string" role="img" aria-label="Picture of the string. It stands still when the note is in tune."></canvas>
+
+    <p class="legend" id="legend" hidden>The string drifts left when it is too low and right when it is too high. In tune, it stands still.</p>
+
+    <div class="scale" aria-hidden="true">
+      <div id="zone" class="zone"></div>
+      <div class="ticks" id="ticks"></div>
+      <div id="needle" class="needle"></div>
+    </div>
+
+    <div class="start" id="start">
+      <button id="mic" class="main" type="button">Turn on microphone</button>
+      <button id="demo" class="quiet" type="button">Try a demo string</button>
+    </div>
+    <div class="start" id="running" hidden>
+      <label id="peg" class="peg" hidden>Turn the peg <input id="peg-input" type="range" min="-60" max="60" step="0.5" value="-22"></label>
+      <button id="stop" class="quiet" type="button">Stop</button>
+    </div>
+  </section>
+
+  <section class="strings" id="strings-section" aria-label="Strings">
+    <div id="strings" class="string-row"></div>
+    <p class="hint" id="string-hint"></p>
+  </section>
+
+  <section class="panels">
+    <figure>
+      <figcaption>Last 10 seconds <span>cents from the target</span></figcaption>
+      <canvas id="history" role="img" aria-label="Pitch over the last ten seconds"></canvas>
+    </figure>
+    <figure>
+      <figcaption>Spectrum <span>frequency in Hz, with overtones marked</span></figcaption>
+      <canvas id="spectrum" role="img" aria-label="Live frequency spectrum"></canvas>
+    </figure>
+  </section>
+
+  <footer>
+    <p>The sound is analysed on your device. Nothing is recorded or sent.</p>
+    <p><a href="https://github.com/itstomekk/open-instrument-tuner">Source code and credits</a></p>
+  </footer>
+</main>
+
+<dialog id="settings" aria-labelledby="settings-title">
+  <form method="dialog">
+    <h2 id="settings-title">Settings</h2>
+    <label class="field">A4 reference
+      <span class="with-unit"><input id="a4" type="number" min="400" max="480" step="0.5" inputmode="decimal"> Hz</span>
+    </label>
+    <label class="field">Counts as in tune
+      <select id="tolerance">
+        <option value="1.5">Within 1.5 cents (strict)</option>
+        <option value="3">Within 3 cents</option>
+        <option value="5">Within 5 cents</option>
+        <option value="8">Within 8 cents (relaxed)</option>
+      </select>
+    </label>
+    <label class="field">Note names
+      <select id="style">
+        <option value="english">A B C</option>
+        <option value="german">A H C (Polish, German)</option>
+        <option value="solfege">La Si Do</option>
+      </select>
+    </label>
+    <label class="field">Microphone
+      <select id="device"><option value="">Default</option></select>
+    </label>
+    <label class="field">My own tuning
+      <input id="custom" type="text" autocomplete="off" spellcheck="false" aria-describedby="custom-help">
+    </label>
+    <p id="custom-help" class="help">Notes with octave numbers, for example D2 A2 D3 G3 B3 E4. Write B♭ as Bb. H also works for B.</p>
+    <button class="main" type="submit">Done</button>
+  </form>
+</dialog>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

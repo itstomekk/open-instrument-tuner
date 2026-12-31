@@ -1,0 +1,12 @@
+/*
+!/.gitignore
+!/.gitattributes
+!/.github/
+!/docs/
+!/test/
+!/README.md
+!/DEVELOPMENT.md
+!/UPDATING.md
+!/LICENSE
+!/package.json
+__pycache__/

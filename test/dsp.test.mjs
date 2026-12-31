@@ -1,0 +1,104 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { PitchTracker, PitchSmoother, centsBetween } from "../docs/js/dsp.js";
+import { INSTRUMENTS, parseNote, parseTuning, noteName, midiToFreq, findTarget, listeningRange } from "../docs/js/music.js";
+
+// Repeatable noise.
+function random(seed) {
+  return () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 2 ** 31 - 1;
+  };
+}
+
+/** A plucked string: decaying overtones, optional stiffness, noise and weak fundamental. */
+function pluck(f0, sampleRate, length, { stiffness = 0, noise = 0, fundamental = 1, level = 0.2 } = {}) {
+  const out = new Float32Array(length);
+  const rnd = random(7);
+  for (let h = 1; h <= 14; h++) {
+    const f = f0 * h * Math.sqrt((1 + stiffness * h * h) / (1 + stiffness));
+    if (f > sampleRate / 2.2) break;
+    const a = (h === 1 ? fundamental : 1) / h;
+    for (let n = 0; n < length; n++) {
+      out[n] += level * a * Math.exp((-n / sampleRate) * (0.8 + 0.5 * h)) * Math.sin((2 * Math.PI * f * n) / sampleRate + h * 1.3);
+    }
+  }
+  for (let n = 0; n < length; n++) out[n] += noise * level * rnd();
+  return out;
+}
+
+const read = (f, sampleRate, options) => {
+  const t = new PitchTracker(sampleRate);
+  return t.analyse(pluck(f, sampleRate, t.length, options));
+};
+
+for (const sampleRate of [44100, 48000, 96000]) {
+  test(`every semitone B0 to C8 reads within 0.5 cents at ${sampleRate} Hz`, () => {
+    let worst = 0;
+    for (let midi = 23; midi <= 108; midi++) {
+      for (const off of [-31, 0, 17]) {
+        const f = midiToFreq(midi + off / 100);
+        const r = read(f, sampleRate);
+        const err = r.freq ? Math.abs(centsBetween(r.freq, f)) : Infinity;
+        assert.ok(err < 0.5, `midi ${midi} ${off}: ${f.toFixed(2)} read as ${r.freq.toFixed(2)}`);
+        worst = Math.max(worst, err);
+      }
+    }
+    console.log(`  worst error ${worst.toFixed(3)} cents`);
+  });
+}
+
+test("noise, stiff strings and a missing fundamental keep the right octave and 2 cents", () => {
+  for (const inst of INSTRUMENTS) {
+    for (const tuning of inst.tunings) {
+      for (const midi of tuning.notes ?? []) {
+        const f = midiToFreq(midi + 0.12);
+        for (const o of [{ noise: 0.15 }, { stiffness: 0.00008 }, { fundamental: 0.05 }]) {
+          const r = read(f, 48000, o);
+          assert.ok(r.freq && Math.abs(centsBetween(r.freq, f)) < 2, `${inst.id} ${midi} ${JSON.stringify(o)}: ${f} read as ${r.freq}`);
+        }
+      }
+    }
+  }
+});
+
+test("silence and plain noise give no note", () => {
+  const t = new PitchTracker(48000);
+  assert.equal(t.analyse(new Float32Array(t.length)).freq, 0);
+  const rnd = random(3);
+  let hits = 0;
+  for (let i = 0; i < 50; i++) hits += t.analyse(Float32Array.from({ length: t.length }, () => 0.2 * rnd())).freq > 0;
+  assert.equal(hits, 0);
+});
+
+test("the smoother ignores one bad frame and follows a new note", () => {
+  const s = new PitchSmoother();
+  for (let i = 0; i < 10; i++) s.push(110);
+  assert.ok(Math.abs(centsBetween(s.push(220), 110)) < 1);
+  for (let i = 0; i < 6; i++) s.push(110);
+  s.push(146.83);
+  assert.ok(Math.abs(centsBetween(s.push(146.83), 146.83)) < 1);
+});
+
+test("notes and tunings parse", () => {
+  assert.equal(parseNote("A4"), 69);
+  assert.equal(parseNote("eb2"), 39);
+  assert.equal(parseNote("F#4"), 66);
+  assert.equal(parseNote("H2"), 47);
+  assert.equal(parseNote("X2"), null);
+  assert.equal(parseTuning("D2 nope"), null);
+  assert.deepEqual(parseTuning("G4, C4 E4  A4"), [67, 60, 64, 69]);
+  assert.deepEqual(noteName(59, { style: "german" }), { name: "H", octave: 3 });
+  for (const i of INSTRUMENTS) for (const t of i.tunings) if (i.id !== "chromatic") assert.ok(t.notes, `${i.id} ${t.id}`);
+});
+
+test("targets: nearest string, locked string, harmonics, chromatic", () => {
+  const guitar = INSTRUMENTS[0].tunings[0].notes;
+  assert.equal(findTarget(108, guitar, 440).index, 1);
+  assert.equal(findTarget(108, guitar, 440, 0).index, 0);
+  const harmonic = findTarget(220.5, guitar, 440, 1);
+  assert.ok(Math.abs(harmonic.freq - 110.25) < 1e-9);
+  assert.equal(findTarget(441, null, 440).midi, 69);
+  const { min, max } = listeningRange(guitar, 440);
+  assert.ok(min > 50 && min < 60 && max > 659);
+});

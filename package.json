@@ -1,0 +1,11 @@
+{
+  "name": "open-instrument-tuner",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "start": "python -m http.server 8173 --directory docs",
+    "test": "node --test test/dsp.test.mjs"
+  }
+}
