@@ -161,6 +161,7 @@ async function start(kind) {
       listDevices();
     } else {
       await engine.startDemo(demoFreq(), Number($("peg-input").value));
+      updateDemo(); // the string or the peg may have changed while the audio started
     }
     tracker = new PitchTracker(engine.sampleRate);
     frame = new Float32Array(tracker.length);

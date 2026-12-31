@@ -105,6 +105,10 @@ with sync_playwright() as p:
                 page.screenshot(path=str(shots / f"{name}-{state}.png"), full_page=name != "landscape")
         check(f"{name}: string is ticked", page.locator(".one.done").count() == 1)
         if name == "desktop":
+            page.click("#stop")
+            page.evaluate("""() => { const e = document.getElementById('peg-input'); e.value = 0; demo.click(); e.value = 30; e.dispatchEvent(new Event('input')) }""")
+            page.wait_for_timeout(2500)
+            check("peg moved while the demo starts is not lost", page.evaluate(READ)["state"] == "sharp")
             page.locator(".pick").nth(3).click()
             page.wait_for_function("note.textContent === 'G'", timeout=5000)
             check("locking a string moves the demo to it", True)

@@ -221,4 +221,6 @@ dialog .main { background: var(--ink); color: var(--paper); width: 100%; }
 @media (max-width: 360px) {
   .note { font-size: 104px; }
   #verdict { font-size: 26px; }
+  .bar { column-gap: 10px; }
+  .bar h1 { font-size: 16px; }
 }
