@@ -88,6 +88,49 @@ export class StringView {
   }
 }
 
+/** Where the pitch lies among all twelve notes. The tape slides, the pointer stays. */
+export class TapeView {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.at = null;
+  }
+  /** `midi` is fractional, `target` whole, `name` turns a whole number into text. */
+  draw(midi, target, name) {
+    const { g, w, h } = prepare(this.canvas);
+    if (midi === null) {
+      this.at = null;
+      return;
+    }
+    this.at = this.at === null || still.matches || Math.abs(midi - this.at) > 5 ? midi : this.at + (midi - this.at) * 0.25;
+    const step = Math.max(64, Math.min(130, w / 6));
+    const nearest = Math.round(midi);
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillStyle = g.strokeStyle = "#fff";
+    for (let n = Math.floor(this.at - w / step / 2); n <= this.at + w / step / 2 + 1; n++) {
+      const x = w / 2 + (n - this.at) * step;
+      g.globalAlpha = n === nearest ? 1 : 0.72;
+      g.font = `${n === nearest ? 700 : 500} ${n === nearest ? 19 : 15}px 'Instrument Sans', sans-serif`;
+      const text = name(n);
+      g.fillText(text, x, h / 2 + 4);
+      if (n === target) {
+        g.globalAlpha = 1;
+        g.lineWidth = 2;
+        const half = g.measureText(text).width / 2 + 9;
+        g.beginPath();
+        g.roundRect(x - half, 9, half * 2, h - 11, 6);
+        g.stroke();
+      }
+    }
+    g.globalAlpha = 1;
+    g.beginPath();
+    g.moveTo(w / 2 - 6, 0);
+    g.lineTo(w / 2 + 6, 0);
+    g.lineTo(w / 2, 7);
+    g.fill();
+  }
+}
+
 /** Cents over the last ten seconds. */
 export class HistoryView {
   constructor(canvas) {

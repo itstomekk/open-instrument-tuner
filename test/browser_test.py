@@ -35,9 +35,9 @@ def check(name, ok, info=""):
         failures.append(name)
 
 
-def string_wav(freq, seconds=6, rate=48000):
+def string_wav(freq, seconds=6, rate=48000, silence=0):
     """A plucked tone with 10 overtones. Whole periods only, so the loop has no click."""
-    path = tmp / f"{freq:.3f}.wav"
+    path = tmp / f"{freq:.3f}-{silence}.wav"
     n = int(rate * seconds)
     parts = [(h, 0.25 / h, h * 1.1) for h in range(1, 11)]
     data = bytearray()
@@ -45,6 +45,7 @@ def string_wav(freq, seconds=6, rate=48000):
         t = i / rate
         v = sum(a * math.exp(-t * 0.25 * h) * math.sin(2 * math.pi * freq * h * t + p) for h, a, p in parts)
         data += struct.pack("<h", int(max(-1, min(1, v)) * 32000))
+    data += bytes(2 * rate * silence)
     with wave.open(str(path), "wb") as w:
         w.setnchannels(1), w.setsampwidth(2), w.setframerate(rate), w.writeframes(bytes(data))
     return path
@@ -84,6 +85,20 @@ with sync_playwright() as p:
         check(label, r["state"] == state and r["note"] == note and abs(off) < 1 and not errors, f"{r['verdict']} | {r['detail']} | error {off:+.2f} cents {errors}")
         browser.close()
 
+    # 100 Hz is nearest to G2, but the guitar string to tune there is A2. One note, then silence.
+    browser = p.chromium.launch(args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
+                                      f"--use-file-for-fake-audio-capture={string_wav(100, 2, silence=25)}"])
+    page = browser.new_page()
+    page.goto(args.url)
+    page.click("#mic")
+    page.wait_for_function("document.body.dataset.state === 'flat'", timeout=15000)
+    page.wait_for_function("detail.textContent.startsWith('Last heard')", timeout=15000)
+    page.wait_for_timeout(5000)
+    r = page.evaluate(READ)
+    check("the answer stays after the note has faded", r["state"] == "flat" and r["note"] == "A2" and "Tune up" in r["verdict"], f"{r['verdict']} | {r['detail']}")
+    check("the played string is marked on the instrument", page.locator(".instrument .s.on").get_attribute("data-i") == "1" and page.locator(".instrument .s.on .turn").text_content() == "↑")
+    browser.close()
+
     browser = p.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
     for name, size, scheme in [("desktop", (1280, 860), "light"), ("phone", (390, 844), "light"), ("small", (320, 640), "dark"), ("landscape", (844, 390), "dark")]:
         page = browser.new_page(viewport={"width": size[0], "height": size[1]}, color_scheme=scheme, device_scale_factor=2 if name == "phone" else 1)
@@ -105,6 +120,20 @@ with sync_playwright() as p:
                 page.screenshot(path=str(shots / f"{name}-{state}.png"), full_page=name != "landscape")
         check(f"{name}: string is ticked", page.locator(".one.done").count() == 1)
         if name == "desktop":
+            for inst in page.eval_on_selector_all("#instrument option", "o => o.map(x => x.value)"):
+                page.select_option("#instrument", inst)
+                if page.locator("#settings").is_visible():
+                    page.click("dialog .main")
+                for tun in page.eval_on_selector_all("#tuning option", "o => o.map(x => x.value)"):
+                    page.select_option("#tuning", tun) if page.locator("#tuning").is_visible() else None
+                    drawn, wanted = page.locator(".instrument .s").count(), page.locator(".one").count()
+                    if drawn != wanted or (inst == "chromatic" and page.locator(".key").count() != 12):
+                        check(f"picture of {inst} {tun}", False, f"{drawn} strings drawn, {wanted} wanted")
+                page.wait_for_function("document.querySelectorAll('.instrument .on').length === 1", timeout=8000)
+                if shots:
+                    page.locator(".stage").screenshot(path=str(shots / f"inst-{inst}.png"))
+            check("every instrument is drawn with its strings", True)
+            page.select_option("#instrument", "guitar")
             page.click("#stop")
             page.evaluate("""() => { const e = document.getElementById('peg-input'); e.value = 0; demo.click(); e.value = 30; e.dispatchEvent(new Event('input')) }""")
             page.wait_for_timeout(2500)

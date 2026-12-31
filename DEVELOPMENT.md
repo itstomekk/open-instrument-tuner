@@ -19,7 +19,8 @@ The browser test needs `pip install playwright` and `playwright install chromium
 | `docs/js/engine.js` | microphone, demo string, reference notes, sample buffer |
 | `docs/js/dsp.js` | pitch analysis and smoothing, no browser APIs |
 | `docs/js/music.js` | note names, tunings, choice of target string |
-| `docs/js/draw.js` | string picture, history graph, spectrum |
+| `docs/js/draw.js` | string picture, note strip, history graph, spectrum |
+| `docs/js/instrument.js` | drawings of the instruments, built from a few numbers each in `SHAPES` |
 | `docs/js/app.js` | state, settings, controls |
 | `docs/js/vendor/` | pitchy 4.1.0 and fft.js 4.0.4, only import/export lines changed |
 
@@ -38,4 +39,4 @@ The browser test needs `pip install playwright` and `playwright install chromium
 
 ## Adding a tuning
 
-Add a line to `INSTRUMENTS` in `docs/js/music.js`: id, label, notes from the first string to the last, and `"flat"` if the names should use flats. The tests pick it up.
+Add a line to `INSTRUMENTS` in `docs/js/music.js`: id, label, notes from the first string to the last, and `"flat"` if the names should use flats. The tests pick it up. A new instrument also needs an entry in `SHAPES` in `docs/js/instrument.js`, or it is drawn as a guitar.

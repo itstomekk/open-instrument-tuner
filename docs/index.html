@@ -8,7 +8,7 @@
 <link rel="canonical" href="https://itstomekk.github.io/open-instrument-tuner/">
 <meta property="og:title" content="Open Instrument Tuner: see the string stand still">
 <meta property="og:description" content="Play a note. When the string stands still, you are in tune.">
-<meta property="og:image" content="https://itstomekk.github.io/open-instrument-tuner/icons/share.png">
+<meta property="og:image" content="https://itstomekk.github.io/open-instrument-tuner/icons/share.png?v=20261231">
 <meta property="og:url" content="https://itstomekk.github.io/open-instrument-tuner/">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
@@ -37,16 +37,19 @@
       <div class="verdict">
         <p id="verdict" role="status">Ready to listen</p>
         <p id="detail">Turn on the microphone, then play one string at a time.</p>
+        <dl class="numbers">
+          <div><dt>You</dt><dd id="hz">–</dd></div>
+          <div><dt>Target</dt><dd id="target">–</dd></div>
+        </dl>
       </div>
-      <dl class="numbers">
-        <div><dt>You</dt><dd id="hz">–</dd></div>
-        <div><dt>Target</dt><dd id="target">–</dd></div>
-      </dl>
+      <svg id="instrument-view" class="instrument" role="img"></svg>
     </div>
 
     <canvas id="string" class="string" role="img" aria-label="Picture of the string. It stands still when the note is in tune."></canvas>
 
     <p class="legend" id="legend" hidden>The string drifts left when it is too low and right when it is too high. In tune, it stands still.</p>
+
+    <canvas id="tape" class="tape" role="img" aria-label="Your pitch among the nearest notes"></canvas>
 
     <div class="scale" aria-hidden="true">
       <div id="zone" class="zone"></div>

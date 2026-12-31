@@ -1,7 +1,8 @@
 import { Engine } from "./engine.js";
 import { PitchTracker, PitchSmoother, centsBetween } from "./dsp.js";
-import { INSTRUMENTS, noteName, midiToFreq, parseTuning, findTarget, listeningRange } from "./music.js";
-import { StringView, HistoryView, SpectrumView } from "./draw.js";
+import { INSTRUMENTS, noteName, midiToFreq, parseTuning, findTarget, listeningRange, freqToMidi } from "./music.js";
+import { StringView, HistoryView, SpectrumView, TapeView } from "./draw.js";
+import { InstrumentView } from "./instrument.js";
 
 const $ = (id) => document.getElementById(id);
 const engine = new Engine();
@@ -9,6 +10,9 @@ const smoother = new PitchSmoother();
 const stringView = new StringView($("string"));
 const historyView = new HistoryView($("history"));
 const spectrumView = new SpectrumView($("spectrum"));
+const tapeView = new TapeView($("tape"));
+const instrumentView = new InstrumentView($("instrument-view"));
+const still = matchMedia("(prefers-reduced-motion: reduce)");
 
 // ---------- settings ----------
 
@@ -42,6 +46,7 @@ function loadTuning() {
   $("tuning").parentElement.hidden = instrument.tunings.length < 2;
   locked = null;
   done = new Set();
+  instrumentView.build(instrument.id, instrument.label, tuning.notes);
   forget();
   buildStrings();
   save();
@@ -204,7 +209,7 @@ const updateDemo = () => engine.setDemo(demoFreq(), Number($("peg-input").value)
 
 // ---------- the reading ----------
 
-const HOLD = 1600; // keep the last answer on screen this long after the note fades
+const FRESH = 1600; // after this long without sound the answer is called "last heard"
 let reading = null; // { freq, target, midi, index, cents, state, at }
 let inTuneSince = null;
 let analysedAt = 0;
@@ -226,10 +231,13 @@ function listen(now) {
 
   const found = tracker.analyse(frame, listeningRange(tuning.notes, settings.a4));
   if (!found.freq) {
-    if (reading && now - reading.at > 250) smoother.reset();
-    if (reading && now - reading.at > HOLD) {
-      reading = null;
+    if (reading && now - reading.at > 250) {
+      smoother.reset();
       inTuneSince = null;
+    }
+    // The answer stays until the next note, so there is time to reach for the peg.
+    if (reading && !reading.old && now - reading.at > FRESH) {
+      reading.old = true;
       show();
     }
     return;
@@ -253,10 +261,11 @@ const setText = (el, text) => {
   if (el.textContent !== text) el.textContent = text;
 };
 
-function describe({ cents, state }) {
+function describe({ cents, state, old }) {
   const strings = Boolean(tuning.notes?.length);
   const size = Math.abs(cents);
   const amount = size >= 100 ? `${(size / 100).toFixed(1)} semitones` : `${Math.round(size)} ${Math.round(size) === 1 ? "cent" : "cents"}`;
+  if (old && state !== "good") return [state === "flat" ? "↑ Tune up" : "↓ Tune down", `Last heard ${amount} too ${state === "flat" ? "low" : "high"}. Turn a little, then play again.`];
   if (state === "good") return ["In tune", strings ? "Leave this one. Play the next string." : "Hold it there."];
   if (state === "flat") return ["↑ Tune up", strings ? `${amount} too low. Tighten the string.` : `${amount} too low.`];
   return ["↓ Tune down", strings ? `${amount} too high. Loosen the string.` : `${amount} too high.`];
@@ -266,7 +275,8 @@ function show() {
   document.body.dataset.state = reading?.state ?? "idle";
   $("note").parentElement.hidden = !reading && !engine.source;
   $("legend").hidden = !engine.source;
-  $("needle").classList.toggle("live", Boolean(reading));
+  $("needle").classList.toggle("live", Boolean(reading) && !reading.old);
+  instrumentView.mark(reading ? reading.index : locked, reading?.state ?? null, reading ? reading.midi + (tuning.transpose ?? 0) : null);
   if (!reading) {
     setText($("note"), "–");
     setText($("accidental"), "");
@@ -298,12 +308,20 @@ function show() {
   if (tuning.notes) markStrings(reading.index);
 }
 
+const tapeName = (midi) => {
+  const { name, octave } = shown(midi);
+  return name + octave;
+};
+
 function tick(now) {
   listen(now);
   const target = reading?.target ?? null;
   stringView.draw(engine, engine.source ? target : null, Boolean(reading) && now - reading.at < 400);
   historyView.draw(now, settings.tolerance);
-  spectrumView.draw(engine, reading?.freq);
+  const live = Boolean(reading) && now - reading.at < 400;
+  spectrumView.draw(engine, live ? reading.freq : null);
+  instrumentView.animate(now, live, still.matches);
+  tapeView.draw(reading ? freqToMidi(reading.freq, settings.a4) : null, reading?.midi, tapeName);
   requestAnimationFrame(tick);
 }
 

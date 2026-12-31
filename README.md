@@ -14,6 +14,10 @@ Play a string. The page tells you which note it is, whether to **tune up** or **
 - 🔴 red: too high, loosen the string
 - 🟢 green: in tune
 
+The answer **stays on the screen** after the note fades, until you play the next one.
+
+You do not choose the string. The page finds the closest one, marks it on a **picture of your instrument** and shows which peg to turn. A sliding strip of note names shows which of all twelve notes you are nearest to.
+
 The large white line is your own sound, cut to the length of the target note and drawn over itself. It drifts left when the string is too low and right when it is too high. The slower it moves, the closer you are.
 
 ![The same screen in green: "In tune"](.github/readme/in-tune.jpg)
@@ -29,7 +33,7 @@ The large white line is your own sound, cut to the length of the target note and
 | Double bass | orchestral, solo |
 | Banjo | 5-string open G, tenor |
 | Bouzouki | Irish, Greek |
-| Any instrument | every note from about 27 to 4500 Hz: voice, piano, flute. Also written pitch for B♭, E♭ and F instruments |
+| Any instrument | every note from about 27 to 4500 Hz: voice, piano, flute, shown on a keyboard. Also written pitch for B♭, E♭ and F instruments |
 | My own tuning | type the notes, for example `D2 A2 D3 G3 B3 E4` |
 
 ## 👀 Also on the page
@@ -61,6 +65,8 @@ The sound is analysed on your device. Nothing is recorded or sent. There is no a
 
 ## ⚠️ Limits
 
+- You choose the instrument from the list. The page does not guess it from the sound.
+- The arrow at the peg means tighten or loosen. Which way that turns depends on how the string is wound.
 - One note at a time. It does not read chords.
 - Equal temperament only.
 - Very quiet unplugged electric guitars need the microphone close to the strings.
