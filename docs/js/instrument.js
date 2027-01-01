@@ -56,6 +56,12 @@ const SHAPES = {
   banjo: { body: mirrored([[[20, 0], [58, 94], [160, 140], [262, 94], [300, 0]]]), extra: `<circle class="line" cx="160" cy="160" r="122"/>`, bridge: 100, nut: 830, neck: 296, spread: [25, 18], frets: 19 },
   bouzouki: { body: dropBody(380, 132), extra: hole(268, 34), bridge: 120, nut: 820, neck: 330, spread: [25, 17], frets: 20, course: 2 },
 };
+// Waisted like a violin, with a round hole. Seven targets on ten strings: for each, its
+// course, which strings of the pair it covers, and their pegs.
+SHAPES.cuatro = {
+  body: violinBody(500, 134), extra: hole(352, 38), bridge: 150, nut: 786, neck: 430, spread: [32, 23], frets: 14, courses: 5,
+  layout: [[0, [-1], [0]], [0, [1], [1]], [1, [-1], [2]], [1, [1], [3]], [2, [-1, 1], [4, 5]], [3, [-1, 1], [6, 7]], [4, [-1, 1], [8, 9]]],
+};
 SHAPES.custom = SHAPES.guitar;
 
 const line = (x1, y1, x2, y2, c = "line") => `<line class="${c}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
@@ -78,7 +84,10 @@ export class InstrumentView {
     if (!notes?.length) return this.buildKeys();
     this.svg.setAttribute("aria-label", `${label}, ${notes.length} strings`);
     const s = SHAPES[id] ?? SHAPES.guitar;
-    const n = notes.length;
+    const double = s.course === 2;
+    const layout = s.layout?.length === notes.length ? s.layout : notes.map((_, i) => [i, double ? [-1, 1] : [0], double ? [2 * i, 2 * i + 1] : [i]]);
+    const n = layout.at(-1)[0] + 1; // courses side by side
+    const all = layout.at(-1)[2].at(-1) + 1; // strings, and so pegs
     // The short fifth string of a banjo starts at a peg on the side of the neck.
     const short = id === "banjo" && n === 5;
     const nutHalf = Math.max(s.spread[1], n > 6 ? n * 3.6 : 0);
@@ -102,36 +111,35 @@ export class InstrumentView {
       out += line(x, MID - nutHalf - 12, x, MID + nutHalf + 12, "capo");
     }
 
-    const inHead = short ? n - 1 : n;
+    const inHead = short ? all - 1 : all;
     const topRow = s.side ? inHead : Math.ceil(inHead / 2);
     const perRow = Math.max(topRow, inHead - topRow);
     const from = s.nut + (s.bowed ? 24 : 46);
     const step = ((s.bowed ? headEnd - 52 : headEnd - 22) - from) / Math.max(1, perRow - 1);
-    notes.forEach((_, i) => {
-      const course = s.course ?? 1;
-      let peg;
-      let nut = s.nut;
-      if (short && i === 0) {
-        nut = s.bridge + (s.nut - s.bridge) / 2 ** (5 / 12);
-        peg = { x: nut + 8, y: MID - nutHalf - 34, edge: MID - nutHalf - 8 };
-      } else {
-        const k = short ? i - 1 : i;
-        const top = k < topRow;
-        const slot = top ? k : inHead - 1 - k;
-        const reach = s.bowed ? 46 : h + 40;
-        peg = { x: from + slot * step, y: top ? MID - reach : MID + reach, edge: top ? MID - (s.bowed ? 10 : h + 14) : MID + (s.bowed ? 10 : h + 14) };
-      }
-      const y1 = place(i, bridgeHalf);
-      const y2 = place(i, nutHalf);
-      const thick = n === 1 ? 2.5 : 3.6 - (2 * i) / (n - 1);
-      let g = `<g class="s" data-i="${i}">`;
-      g += line(peg.x, peg.edge, peg.x, peg.y, "stem") + `<ellipse class="peg" cx="${peg.x}" cy="${peg.y}" rx="${Math.min(15, step * 0.4 || 15)}" ry="11"/>`;
-      g += `<path class="blur" d=""/>`;
-      for (let c = 0; c < course; c++) {
-        const o = course === 1 ? 0 : c ? 2.6 : -2.6;
-        g += `<path class="string-line" stroke-width="${course === 1 ? thick : 1.8}" data-o="${o}" d="M${s.bridge} ${y1 + o}L${nut} ${y2 + o}"/>`;
+    const pegFor = (string) => {
+      const k = short ? string - 1 : string;
+      const top = k < topRow;
+      const reach = s.bowed ? 46 : h + 40;
+      const edge = s.bowed ? 10 : h + 14;
+      return { x: from + (top ? k : inHead - 1 - k) * step, y: top ? MID - reach : MID + reach, edge: top ? MID - edge : MID + edge };
+    };
+    layout.forEach(([course, sides, strings], i) => {
+      const onSide = short && i === 0;
+      const nut = onSide ? s.bridge + (s.nut - s.bridge) / 2 ** (5 / 12) : s.nut;
+      const pegs = onSide ? [{ x: nut + 8, y: MID - nutHalf - 34, edge: MID - nutHalf - 8 }] : strings.map(pegFor);
+      // A target that is one string of a pair swings on its own line.
+      const aside = sides.length === 1 ? sides[0] * 2.6 : 0;
+      const y1 = place(course, bridgeHalf) + aside;
+      const y2 = place(course, nutHalf) + aside;
+      const thick = all > n ? 1.8 : n === 1 ? 2.5 : 3.6 - (2 * i) / (n - 1);
+      let g = `<g class="s" data-i="${i}"><path class="blur" d=""/>`;
+      pegs.forEach((peg, c) => {
+        const o = pegs.length === 1 ? 0 : c ? 2.6 : -2.6;
+        g += line(peg.x, peg.edge, peg.x, peg.y, "stem") + `<ellipse class="peg" cx="${peg.x}" cy="${peg.y}" rx="${Math.min(15, step * 0.4 || 15)}" ry="11"/>`;
+        g += `<path class="string-line" stroke-width="${thick}" data-o="${o}" d="M${s.bridge} ${y1 + o}L${nut} ${y2 + o}"/>`;
         g += `<path class="string-line" stroke-width="1.8" d="M${nut} ${y2 + o}L${peg.x} ${peg.edge}"/>`;
-      }
+      });
+      const [peg] = pegs;
       g += `<text class="turn" x="${peg.x}" y="${peg.y < MID ? peg.y - 16 : peg.y + 48}"></text></g>`;
       out += g;
       this.strings.push({ x1: s.bridge, y1, x2: nut, y2 });
@@ -140,6 +148,38 @@ export class InstrumentView {
     [...this.svg.querySelectorAll(".s")].forEach((g, i) => {
       Object.assign(this.strings[i], { g, blur: g.querySelector(".blur"), lines: [...g.querySelectorAll("[data-o]")], turn: g.querySelector(".turn") });
     });
+  }
+
+  /** All 88 keys. `done` are the ones already in tune. */
+  buildPiano() {
+    this.current = undefined;
+    this.strings = [];
+    this.svg.setAttribute("viewBox", `0 0 ${W} 250`);
+    this.svg.setAttribute("aria-label", "Piano keyboard with the current key marked");
+    const width = (W - 8) / 52;
+    let white = 0;
+    let low = "";
+    let high = "";
+    for (let m = 21; m <= 108; m++) {
+      const black = [1, 3, 6, 8, 10].includes(m % 12);
+      if (black) high += `<rect class="key black" data-m="${m}" x="${4 + white * width - width * 0.32}" y="60" width="${width * 0.64}" height="104" rx="2"/>`;
+      else low += `<rect class="key" data-m="${m}" x="${4 + white++ * width}" y="60" width="${width - 1.5}" height="172" rx="3"/>`;
+    }
+    this.svg.innerHTML = `${low}${high}<text class="turn" y="46"></text>`;
+    this.piano = [...this.svg.querySelectorAll(".key")];
+  }
+
+  markPiano(midi, state, done) {
+    const sign = this.svg.querySelector(".turn");
+    sign.textContent = "";
+    for (const key of this.piano) {
+      const m = Number(key.dataset.m);
+      key.classList.toggle("on", m === midi);
+      key.classList.toggle("tuned", done.has(m - 21));
+      if (m !== midi) continue;
+      sign.textContent = SIGN[state] ?? "▾";
+      sign.setAttribute("x", Math.min(W - 24, Math.max(24, Number(key.getAttribute("x")) + Number(key.getAttribute("width")) / 2)));
+    }
   }
 
   /** No particular instrument: one octave of a keyboard. */

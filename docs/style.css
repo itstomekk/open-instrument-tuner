@@ -164,7 +164,10 @@ body:not([data-mode="tune"]) .numbers { display: none; }
 .instrument .turn { fill: #fff; font-size: 46px; font-weight: 700; text-anchor: middle; }
 .instrument .key { fill: rgb(255 255 255 / .16); stroke: #fff; stroke-width: 3; }
 .instrument .black { fill: var(--idle); }
-.instrument .key.on { fill: #fff; }
+.instrument .key[data-m] { fill: rgb(255 255 255 / .2); stroke: rgb(255 255 255 / .6); stroke-width: 1; }
+.instrument .black[data-m] { fill: var(--idle); }
+.instrument .key.tuned { fill: #7fdcae; }
+.instrument .key.on, .instrument .key.on[data-m] { fill: #fff; stroke: #fff; stroke-width: 4; }
 
 .diagram .grid { stroke: rgb(255 255 255 / .7); stroke-width: 2; }
 .diagram .dot { fill: #fff; }
@@ -199,6 +202,12 @@ body:not([data-mode="tune"]) .numbers { display: none; }
 .strings, .panels, footer { padding-inline: clamp(16px, 4vw, 56px); }
 .strings { padding-top: 22px; }
 .string-row { display: flex; gap: 10px; }
+.string-row.keys { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; }
+.octaves { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.octaves button { min-width: 48px; min-height: 44px; border: 1.5px solid var(--line); border-radius: 6px; background: transparent; font-weight: 700; }
+.octaves button:disabled { opacity: .35; cursor: default; }
+.octaves b { min-width: 5em; text-align: center; }
+.octaves .next { margin-left: auto; padding: 0 20px; background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .one { flex: 1 1 0; min-width: 0; display: grid; }
 .one button { border: 1.5px solid var(--line); background: transparent; min-height: 44px; padding: 0; }
 .pick { border-radius: 8px 8px 0 0; font-size: 24px; font-weight: 700; min-height: 62px !important; position: relative; }
@@ -264,6 +273,7 @@ dialog .main { background: var(--ink); color: var(--paper); width: 100%; }
   .string { min-height: 90px; flex-basis: 100px; height: 100px; }
   #detail { min-height: 2.9em; }
   .string-row { gap: 6px; }
+  .string-row.keys { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
   .pick { font-size: 20px; }
   .panels { grid-template-columns: minmax(0, 1fr); }
   .panels canvas { height: 160px; }

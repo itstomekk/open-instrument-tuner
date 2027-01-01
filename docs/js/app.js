@@ -29,11 +29,13 @@ const settings = {
   custom: "D2 A2 D3 G3 B3 E4", // the tuning being typed, always in English names
   saved: [], // [{ id, label, notes: "D2 A2 ..." }]
   capo: 0, guide: false,
+  pianoDone: [], // keys already tuned: a piano takes more than one sitting
 };
 try {
   Object.assign(settings, JSON.parse(localStorage.getItem(KEY) ?? "{}"));
 } catch { /* private mode or damaged data: keep the defaults */ }
 if (!Array.isArray(settings.saved)) settings.saved = [];
+if (!Array.isArray(settings.pianoDone)) settings.pianoDone = [];
 const query = new URLSearchParams(location.search);
 
 // A link shows its tuning without replacing the visitor's own choice, until they
@@ -71,8 +73,10 @@ let locked = null;
 let done = new Set();
 let nextString = null; // step by step: { index, at }
 let guideDone = false;
+let pianoOctave = 4; // the part of the piano shown as buttons
 
-const FRETTED = new Set(["guitar", "bass", "ukulele", "mandolin", "banjo", "bouzouki", "custom"]);
+const PAIRED = new Set(["cuatro", "mandolin", "bouzouki"]);
+const FRETTED = new Set(["guitar", "bass", "ukulele", "mandolin", "banjo", "bouzouki", "cuatro", "custom"]);
 
 function tuningsOf(instrument) {
   if (instrument.id !== "custom") return instrument.tunings;
@@ -96,17 +100,29 @@ function loadTuning() {
   $("capo").value = settings.capo;
   $("capo").parentElement.hidden = !fretted;
   $("guide").checked = settings.guide;
-  $("tab-strum").hidden = !(tuning.notes?.length >= 3);
+  $("tab-strum").hidden = !(tuning.notes?.length >= 3) || Boolean(tuning.piano);
   $("tab-fret").hidden = !fretted;
   if ($(`tab-${mode}`).hidden) mode = "tune";
-  done = new Set();
+  done = new Set(tuning.piano ? settings.pianoDone : []);
   guideDone = false;
   nextString = null;
-  locked = settings.guide && mode === "tune" && tuning.notes?.length ? 0 : null;
-  instrumentView.build(instrument.id, instrument.label, tuning.notes, settings.capo);
+  locked = firstStep();
+  pianoOctave = tuning.piano ? octaveOf(locked ?? 48) : 4;
+  if (tuning.piano) instrumentView.buildPiano();
+  else instrumentView.build(instrument.id, instrument.label, tuning.notes, settings.capo);
   buildStrings();
   setMode(mode);
   save();
+}
+
+/** The order for step by step. On a piano: from the low middle up, then down. */
+function order() {
+  const all = tuning.notes.map((_, i) => i);
+  return tuning.piano ? [...all.slice(27), ...all.slice(0, 27).reverse()] : all;
+}
+function firstStep() {
+  if (!settings.guide || mode !== "tune" || !tuning.notes?.length) return null;
+  return order().find((i) => !done.has(i)) ?? order()[0];
 }
 
 const shown = (midi) => noteName(midi + (tuning.transpose ?? 0), { style: settings.style, accidental: tuning.accidental });
@@ -132,8 +148,9 @@ const app = {
 const modes = { chords: new ChordMode(app), strum: new StrumMode(app), fret: new FretMode(app) };
 
 function setMode(name) {
-  if (mode !== name) locked = settings.guide && name === "tune" && tuning.notes?.length ? 0 : null;
+  const before = mode;
   mode = name;
+  if (before !== name) locked = firstStep();
   document.body.dataset.mode = mode;
   for (const m of ["tune", "chords", "strum", "fret"]) {
     $(`tab-${m}`).setAttribute("aria-pressed", String(m === mode));
@@ -151,17 +168,37 @@ function setMode(name) {
 
 // ---------- strings ----------
 
+function octaveOf(i) {
+  return Math.floor(Math.round(tuning.notes[i]) / 12) - 1;
+}
+/** Indexes of the strings that have a button: all, or one octave of a piano. */
+function visible() {
+  return (tuning.notes ?? []).map((_, i) => i).filter((i) => !tuning.piano || octaveOf(i) === pianoOctave);
+}
+
+function turnTo(next) {
+  pianoOctave = Math.max(0, Math.min(8, next));
+  buildStrings();
+}
+
 function buildStrings() {
-  const notes = tuning.notes ?? [];
+  $("octaves").hidden = !tuning.piano;
+  $("restart-piano").hidden = !tuning.piano;
+  $("strings").classList.toggle("keys", Boolean(tuning.piano));
+  setText($("octave-name"), `Octave ${pianoOctave}`);
+  $("octave-down").disabled = pianoOctave <= 0;
+  $("octave-up").disabled = pianoOctave >= 8;
   $("strings").replaceChildren(
-    ...notes.map((midi, i) => {
+    ...visible().map((i) => {
+      const midi = tuning.notes[i];
       const { name, octave } = shown(midi);
       const box = document.createElement("div");
       box.className = "one";
+      box.dataset.i = i;
       const pick = document.createElement("button");
       pick.type = "button";
       pick.className = "pick";
-      pick.append(name, Object.assign(document.createElement("small"), { textContent: octave }));
+      pick.append(name, Object.assign(document.createElement("small"), { textContent: tuning.pairs?.includes(i) ? `${octave} ×2` : octave }));
       pick.addEventListener("click", () => lock(locked === i ? null : i));
       const hear = document.createElement("button");
       hear.type = "button";
@@ -177,7 +214,8 @@ function buildStrings() {
 }
 
 function markStrings(current = null) {
-  [...$("strings").children].forEach((box, i) => {
+  [...$("strings").children].forEach((box) => {
+    const i = Number(box.dataset.i);
     const { name, octave } = shown(tuning.notes[i]);
     box.classList.toggle("current", i === current);
     box.classList.toggle("locked", i === locked);
@@ -188,12 +226,22 @@ function markStrings(current = null) {
   });
   const all = done.size > 0 && done.size === tuning.notes?.length;
   const name = locked === null ? "" : shown(tuning.notes[locked]).name;
+  $("next-key").hidden = !(tuning.piano && settings.guide && locked !== null);
+  if (tuning.piano) {
+    setText($("string-hint"), all
+      ? "All 88 keys are done."
+      : locked === null
+        ? `${done.size} of 88 keys done. Tap a key to stay on it: the highest keys need that.`
+        : `${done.size} of 88 keys done. Staying on ${nameOf(tuning.notes[locked])}. Mute the other strings of this key with a wedge.`);
+    $("to-strum").hidden = true;
+    return;
+  }
   setText($("string-hint"), all
     ? "All strings are in tune. Tightening one can pull the others down, so check them with one strum."
     : settings.guide && locked !== null
       ? `Step ${locked + 1} of ${tuning.notes.length}: play the ${name} string.`
       : locked === null
-        ? "The string is picked for you. Tap one to stay on it."
+        ? `The string is picked for you. Tap one to stay on it.${PAIRED.has(settings.instrument) ? " Mute one string of a pair while you tune the other." : ""}`
         : `Staying on ${name}. Tap it again to pick automatically.`);
   $("to-strum").hidden = !all || $("tab-strum").hidden;
 }
@@ -202,6 +250,7 @@ function lock(i) {
   locked = i;
   nextString = null;
   guideDone = false;
+  if (tuning.piano && i !== null && octaveOf(i) !== pianoOctave) turnTo(octaveOf(i));
   forget();
   markStrings();
   updateDemo();
@@ -219,19 +268,19 @@ async function hear(freqs) {
 
 let playing = null;
 async function play(i) {
-  const boxes = [...$("strings").children];
-  boxes.forEach((b) => b.classList.remove("playing"));
+  const box = $("strings").querySelector(`[data-i="${i}"]`);
+  for (const b of $("strings").children) b.classList.remove("playing");
   if (playing === i) {
     playing = null;
     engine.stopReference();
     return;
   }
   playing = i;
-  boxes[i].classList.add("playing");
+  box.classList.add("playing");
   await hear([midiToFreq(tuning.notes[i], settings.a4)]);
   if (playing === i) {
     playing = null;
-    boxes[i].classList.remove("playing");
+    box.classList.remove("playing");
   }
 }
 
@@ -318,7 +367,7 @@ async function listDevices() {
   $("device").value = settings.device;
 }
 
-const demoFreq = () => midiToFreq(tuning.notes?.[locked ?? Math.min(1, tuning.notes.length - 1)] ?? 69, settings.a4);
+const demoFreq = () => midiToFreq(tuning.notes?.[locked ?? (tuning.piano ? 48 : Math.min(1, tuning.notes.length - 1))] ?? 69, settings.a4);
 const updateDemo = () => mode === "tune" && engine.setDemo(demoFreq(), Number($("peg-input").value));
 
 // ---------- the reading ----------
@@ -331,12 +380,24 @@ let analysedAt = 0;
 let startedAt = 0;
 let before = null; // the pluck before this one: { midi, cents }
 
+function onePianoKey() {
+  return Boolean(tuning?.piano) && locked !== null && mode === "tune";
+}
+
+/** What to listen for. A chosen piano key needs no more than its neighbourhood. */
+function range() {
+  if (!onePianoKey()) return listeningRange(tuning.notes, settings.a4, locked);
+  const f = midiToFreq(tuning.notes[locked], settings.a4);
+  return { min: f / 1.6, max: f * 1.6 };
+}
+
 function forget() {
   smoother.reset();
   if (tracker) tracker.last = null;
   reading = null;
   inTuneSince = offSince = null;
   before = null;
+  engine.focus(onePianoKey() ? midiToFreq(tuning.notes[locked], settings.a4) : null);
   stringView.ghost = null;
   startedAt = performance.now();
   historyView.clear();
@@ -366,7 +427,8 @@ function onStrike(now) {
   // The analysis looks back 170 ms. Until that is all new sound, two plucks would
   // mix and could read as a note an octave lower.
   smoother.reset();
-  settledAt = now + 190;
+  // The highest piano keys fade within that time, and need only a short look back.
+  settledAt = now + (onePianoKey() && tuning.notes[locked] > 83 ? 100 : 190);
   // Keep the last pluck as a pale trace, to see whether turning the peg helped.
   if (reading && !reading.either) {
     before = { midi: reading.midi, cents: reading.cents };
@@ -390,7 +452,7 @@ function listen(now) {
     return;
   }
   if (mode === "tune" && now < settledAt) return;
-  const found = tracker.analyse(frame, listeningRange(tuning.notes, settings.a4, locked));
+  const found = tracker.analyse(frame, range());
   if (mode === "fret") {
     if (found.freq && modes.fret.hear(found.freq, now)) show();
     return;
@@ -420,19 +482,26 @@ function listen(now) {
   if (state === "good") inTuneSince ??= now;
   else if (state !== "unsure") offSince ??= now;
   if (before && before.midi !== hit.midi) before = stringView.ghost = null;
-  if (hit.index !== null && inTuneSince !== null && now - inTuneSince > 600 && !done.has(hit.index)) {
+  if (hit.index !== null && inTuneSince !== null && now - inTuneSince > (tuning.notes[hit.index] > 95 && tuning.piano ? 200 : 600) && !done.has(hit.index)) {
     done.add(hit.index);
-    if (settings.guide) planNext(hit.index, now);
+    keepPiano();
+    if (settings.guide && !tuning.piano) planNext(hit.index, now);
   }
   // A string that has slipped loses its tick.
   if (hit.index !== null && offSince !== null && now - offSince > 400) {
-    done.delete(hit.index);
+    if (done.delete(hit.index)) keepPiano();
     nextString = null;
     guideDone = false;
   }
   reading = { ...hit, cents, state, at: now };
   if (state !== "unsure") historyView.push(now, cents, state);
   show();
+}
+
+function keepPiano() {
+  if (!tuning.piano) return;
+  settings.pianoDone = [...done];
+  save();
 }
 
 /** Step by step: after a short look at the green screen, on to the next string. */
@@ -456,6 +525,7 @@ const nameOf = (midi) => {
 
 function describe({ cents, state, old, either, freq }) {
   const strings = Boolean(tuning.notes?.length);
+  const what = tuning.piano ? "key" : "string";
   if (either) {
     const [a, b] = either.map((i) => nameOf(tuning.notes[i]));
     return ["Which string?", `This is between ${a} and ${b}. Tap the string you are playing.`];
@@ -465,11 +535,12 @@ function describe({ cents, state, old, either, freq }) {
   if (state === "good") {
     if (guideDone) return ["All in tune", "Every string is done. Check them together with one strum."];
     if (nextString) return ["In tune", `Good. Next: the ${shown(tuning.notes[nextString.index]).name} string.`];
-    return ["In tune", old ? "Last heard in tune. Play the next string." : strings ? "Leave this one. Play the next string." : "Hold it there."];
+    if (tuning.piano && locked !== null) return ["In tune", "Now match the other strings of this key to this one."];
+    return ["In tune", old ? `Last heard in tune. Play the next ${what}.` : strings ? `Leave this one. Play the next ${what}.` : "Hold it there."];
   }
   const verdict = state === "flat" ? "↑ Tune up" : "↓ Tune down";
   const way = state === "flat" ? "low" : "high";
-  if (locked !== null && size > 250) {
+  if (locked !== null && size > 250 && !tuning.piano) {
     const other = tuning.notes.findIndex((m, i) => i !== locked && Math.abs(freqToMidi(freq, settings.a4) - m) < 0.6);
     if (other >= 0) return [verdict, `This sounds like the ${nameOf(tuning.notes[other])} string. Are you on ${nameOf(tuning.notes[locked])}?`];
   }
@@ -514,7 +585,12 @@ function show() {
   if (stringView.ghost && !compare) stringView.hideGhost = true;
   else stringView.hideGhost = false;
   $("needle").classList.toggle("live", Boolean(reading) && !reading.old && !reading.either);
-  if (reading?.either) instrumentView.markAll(tuning.notes.map((_, i) => (reading.either.includes(i) ? "?" : null)));
+  const at = reading ? reading.index : locked;
+  if (tuning?.piano) {
+    instrumentView.markPiano(at === null ? null : 21 + at, reading?.state ?? null, done);
+    // Show the octave being played, unless the player is holding on to a key.
+    if (reading && locked === null && octaveOf(at) !== pianoOctave) turnTo(octaveOf(at));
+  } else if (reading?.either) instrumentView.markAll(tuning.notes.map((_, i) => (reading.either.includes(i) ? "?" : null)));
   else instrumentView.mark(reading ? reading.index : locked, reading?.state ?? null, reading ? reading.midi + (tuning.transpose ?? 0) : null);
   if (!reading) {
     setNote("–");
@@ -528,8 +604,8 @@ function show() {
         ? "Very quiet. Move the microphone closer to the instrument."
         : waiting && level > 0.01
           ? "I hear sound but no clear note. Play one string and mute the others."
-          : string ? `Play the ${string} string and let it ring.`
-            : tuning.notes?.length ? "Play one string and let it ring." : "Play or sing one long note.");
+          : string ? `Play the ${string} ${tuning.piano ? "key" : "string"} and let it ring.`
+            : tuning.notes?.length ? `Play one ${tuning.piano ? "key" : "string"} and let it ring.` : "Play or sing one long note.");
     $("needle").style.left = "50%";
     if (tuning?.notes) markStrings();
     return;
@@ -554,7 +630,7 @@ function tick(now) {
   if (mode === "tune") {
     stringView.draw(engine, engine.source ? reading?.target ?? null : null, live);
     historyView.draw(now, settings.tolerance);
-    tapeView.draw(reading ? freqToMidi(reading.freq, settings.a4) : null, reading?.either ? null : reading?.midi, nameOf);
+    tapeView.draw(reading ? freqToMidi(reading.freq, settings.a4) : null, reading?.either || !reading ? null : Math.round(reading.midi), nameOf);
   }
   spectrumView.draw(engine, live ? reading.freq : null);
   instrumentView.animate(now, live, still.matches);
@@ -581,8 +657,21 @@ $("capo").addEventListener("change", (e) => {
 $("guide").addEventListener("change", (e) => {
   settings.guide = e.target.checked;
   save();
+  if (!tuning.piano) done = new Set();
+  lock(firstStep());
+});
+$("octave-down").addEventListener("click", () => turnTo(pianoOctave - 1));
+$("octave-up").addEventListener("click", () => turnTo(pianoOctave + 1));
+$("next-key").addEventListener("click", () => {
+  const keys = order();
+  const from = keys.indexOf(locked);
+  lock([...keys.slice(from + 1), ...keys.slice(0, from)].find((i) => !done.has(i)) ?? keys[(from + 1) % keys.length]);
+});
+$("restart-piano").addEventListener("click", () => {
+  if (!confirm("Clear the ticks of all piano keys?")) return;
   done = new Set();
-  lock(settings.guide ? 0 : null);
+  keepPiano();
+  lock(firstStep());
 });
 for (const m of ["tune", "chords", "strum", "fret"]) $(`tab-${m}`).addEventListener("click", () => setMode(m));
 $("to-strum").addEventListener("click", () => {
@@ -706,7 +795,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === " ") {
     e.preventDefault();
     engine.source ? stop() : start("mic");
-  } else if ((mode === "tune" || mode === "fret") && /^[1-9]$/.test(e.key) && tuning.notes?.[e.key - 1] !== undefined) {
+  } else if ((mode === "tune" || mode === "fret") && !tuning.piano && /^[1-9]$/.test(e.key) && tuning.notes?.[e.key - 1] !== undefined) {
     lock(locked === e.key - 1 ? null : e.key - 1);
   }
 });

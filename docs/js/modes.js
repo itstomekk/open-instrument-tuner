@@ -40,7 +40,7 @@ function stringCells(box, app, results, onPick) {
 
 const SUFFIX = { "": "", m: "m", 7: "7", maj7: "maj7", m7: "m7", 5: "5" };
 const FLAT_ROOTS = { "": [1, 3, 8, 10], 7: [1, 3, 8, 10], maj7: [1, 3, 8, 10], 5: [3, 8, 10], m: [3, 10], m7: [3, 10] };
-const WITH_BOX = new Set(["guitar", "ukulele", "mandolin", "banjo", "bouzouki", "custom"]);
+const WITH_BOX = new Set(["cuatro", "guitar", "ukulele", "mandolin", "banjo", "bouzouki", "custom"]);
 
 export class ChordMode {
   constructor(app) {
@@ -86,7 +86,8 @@ export class ChordMode {
 
   /** The strings the box shows. A banjo's short string only drones along. */
   stringsInBox() {
-    const notes = this.app.notes();
+    const { chordStrings } = this.app.tuning();
+    const notes = chordStrings ? chordStrings.map((i) => this.app.notes()[i]) : this.app.notes();
     if (!WITH_BOX.has(this.app.settings.instrument) || notes.length < 3) return null;
     return this.app.settings.instrument === "banjo" && notes.length === 5 ? notes.slice(1) : notes;
   }

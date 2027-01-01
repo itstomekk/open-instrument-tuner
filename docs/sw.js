@@ -1,5 +1,5 @@
 // Network first, so updates arrive at once. The saved copy is only for being offline.
-const CACHE = "open-instrument-tuner-3";
+const CACHE = "open-instrument-tuner-4";
 const FILES = [
   "./", "style.css", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png",
   "fonts/instrument-sans-latin-wdth-normal.woff2",

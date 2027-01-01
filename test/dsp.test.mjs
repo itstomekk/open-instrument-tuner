@@ -50,7 +50,7 @@ for (const sampleRate of [44100, 48000, 96000]) {
 }
 
 test("noise, stiff strings and a missing fundamental keep the right octave and 2 cents", () => {
-  for (const inst of INSTRUMENTS) {
+  for (const inst of INSTRUMENTS.filter((i) => i.id !== "piano")) {
     for (const tuning of inst.tunings) {
       for (const midi of tuning.notes ?? []) {
         const f = midiToFreq(midi + 0.12);
@@ -191,4 +191,32 @@ test("fingerings exist, contain the chord and need four fingers at most", () => 
     }
   }
   assert.deepEqual(fingerings([67, 60, 64, 69], 0, "")[0].frets, [0, 0, 0, 3]);
+});
+
+test("piano: 88 keys with their stretch, each read and matched to itself", () => {
+  const { tunings } = INSTRUMENTS.find((i) => i.id === "piano");
+  for (const { id, notes } of tunings) {
+    assert.equal(notes.length, 88);
+    assert.deepEqual(noteName(notes[0]), { name: "A", octave: 0 });
+    assert.deepEqual(noteName(notes[87]), { name: "C", octave: 8 });
+    assert.equal(notes[48], 69, `${id}: A4 stays on the reference`);
+    for (let i = 1; i < 88; i++) assert.ok(notes[i] > notes[i - 1] + 0.98);
+  }
+  const { notes } = tunings[0];
+  for (let i = 0; i < 88; i += 3) {
+    const f = midiToFreq(notes[i] - 0.1);
+    const hit = findTarget(read(f, 48000).freq, notes, 440);
+    assert.equal(hit.index, i);
+    assert.ok(Math.abs(centsBetween(hit.freq, hit.target) + 10) < 0.6, `key ${i}`);
+  }
+});
+
+test("cuatro: the octave strings have their own targets", () => {
+  const [{ notes, chordStrings }] = INSTRUMENTS.find((i) => i.id === "cuatro").tunings;
+  assert.deepEqual(notes, parseTuning("B3 B2 E4 E3 A3 D4 G4"));
+  assert.equal(findTarget(midiToFreq(47.1), notes, 440).index, 1);
+  assert.equal(findTarget(midiToFreq(58.9), notes, 440).index, 0);
+  const five = chordStrings.map((i) => notes[i]);
+  assert.deepEqual(five.map((m, i) => (i ? m - five[i - 1] : 5)), [5, 5, 5, 5, 5]);
+  assert.ok(fingerings(five, 7, "").length && fingerings(five, 2, "m").length);
 });

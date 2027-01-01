@@ -54,7 +54,8 @@ export const formatTuning = (notes, style = "english") =>
     return name.replace("♯", "#") + octave;
   }).join(" ");
 
-export function noteName(midi, { style = "english", accidental = "sharp" } = {}) {
+export function noteName(exact, { style = "english", accidental = "sharp" } = {}) {
+  const midi = Math.round(exact); // a stretched piano key is a few cents off its name
   return {
     name: NAMES[style][accidental][((midi % 12) + 12) % 12],
     octave: Math.floor(midi / 12) - 1,
@@ -65,6 +66,22 @@ export const midiToFreq = (midi, a4 = 440) => a4 * 2 ** ((midi - 69) / 12);
 export const freqToMidi = (freq, a4 = 440) => 69 + 12 * Math.log2(freq / a4);
 
 const T = (id, label, notes, accidental = "sharp") => ({ id, label, notes: parseTuning(notes), accidental });
+
+/**
+ * Pianos are tuned slightly wide, because stiff strings have sharp overtones: low
+ * keys a little flat, high keys a little sharp. Cents at each A and at C8, in the
+ * range published for average pianos. 85 recorded keys of a real piano ran from
+ * -28 to +29 on the same line.
+ */
+const STRETCH = [[21, -18], [33, -9], [45, -4], [57, -2], [69, 0], [81, 2], [93, 8], [105, 23], [108, 28]];
+function stretchAt(midi) {
+  const i = STRETCH.findIndex(([m]) => m >= midi);
+  if (i <= 0) return STRETCH[0][1];
+  const [[a, ca], [b, cb]] = [STRETCH[i - 1], STRETCH[i]];
+  return ca + ((cb - ca) * (midi - a)) / (b - a);
+}
+/** All 88 keys as MIDI numbers, with the stretch in the fraction. */
+const pianoKeys = (amount) => Array.from({ length: 88 }, (_, i) => 21 + i + (amount * stretchAt(21 + i)) / 100);
 
 export const INSTRUMENTS = [
   { id: "guitar", label: "Guitar", tunings: [
@@ -92,9 +109,25 @@ export const INSTRUMENTS = [
     T("d", "D tuning", "A4 D4 F#4 B4"),
     T("baritone", "Baritone", "D3 G3 B3 E4"),
   ] },
+  // Ten strings in five pairs. The two low pairs are an octave apart, so each of those
+  // strings has its own target; the other pairs share one.
+  { id: "cuatro", label: "Cuatro (Puerto Rico)", tunings: [
+    { ...T("standard", "Standard, 10 strings", "B3 B2 E4 E3 A3 D4 G4"), chordStrings: [1, 3, 4, 5, 6], pairs: [4, 5, 6] },
+  ] },
+  { id: "piano", label: "Piano", tunings: [
+    { id: "standard", label: "Normal stretch", notes: pianoKeys(1), accidental: "sharp", piano: true },
+    { id: "more", label: "More stretch, small pianos", notes: pianoKeys(1.4), accidental: "sharp", piano: true },
+    { id: "equal", label: "No stretch, digital pianos", notes: pianoKeys(0), accidental: "sharp", piano: true },
+  ] },
   { id: "violin", label: "Violin", tunings: [T("standard", "Standard", "G3 D4 A4 E5")] },
   { id: "viola", label: "Viola", tunings: [T("standard", "Standard", "C3 G3 D4 A4")] },
-  { id: "cello", label: "Cello", tunings: [T("standard", "Standard", "C2 G2 D3 A3")] },
+  { id: "cello", label: "Cello", tunings: [
+    T("standard", "Standard", "C2 G2 D3 A3"),
+    T("five-high", "5-string, high E", "C2 G2 D3 A3 E4"),
+    T("five-low", "5-string, low F", "F1 C2 G2 D3 A3"),
+    T("bach-five", "Bach Suite No. 5, A down to G", "C2 G2 D3 G3"),
+    T("kodaly", "Kodály Sonata, low strings down", "B1 F#2 D3 A3"),
+  ] },
   { id: "double-bass", label: "Double bass", tunings: [
     T("standard", "Orchestral", "E1 A1 D2 G2"),
     T("solo", "Solo", "F#1 B1 E2 A2"),
@@ -102,7 +135,17 @@ export const INSTRUMENTS = [
   { id: "mandolin", label: "Mandolin", tunings: [T("standard", "Standard", "G3 D4 A4 E5")] },
   { id: "banjo", label: "Banjo", tunings: [
     T("open-g", "5-string, open G", "G4 D3 G3 B3 D4"),
+    T("double-c", "5-string, double C", "G4 C3 G3 C4 D4"),
+    T("sawmill", "5-string, sawmill (G modal)", "G4 D3 G3 C4 D4"),
+    T("drop-c", "5-string, drop C", "G4 C3 G3 B3 D4"),
+    T("open-d", "5-string, open D", "F#4 D3 F#3 A3 D4"),
     T("tenor", "Tenor", "C3 G3 D4 A4"),
+    T("irish", "Irish tenor", "G2 D3 A3 E4"),
+    T("plectrum", "Plectrum", "C3 G3 B3 D4"),
+    T("chicago", "Chicago", "D3 G3 B3 E4"),
+    T("six", "6-string, like a guitar", "E2 A2 D3 G3 B3 E4"),
+    T("cello-four", "Cello banjo, 4-string", "C2 G2 D3 A3"),
+    T("cello-five", "Cello banjo, 5-string", "G3 D2 G2 B2 D3"),
   ] },
   { id: "bouzouki", label: "Bouzouki", tunings: [
     T("irish", "Irish", "G2 D3 A3 D4"),
@@ -158,6 +201,6 @@ export function listeningRange(notes, a4, locked = null) {
   return {
     min: Math.max(24, midiToFreq(Math.min(...notes) - 7, a4)),
     // On a chosen string its overtones are welcome too, up to the fourth.
-    max: Math.max(midiToFreq(Math.max(...notes) + 13, a4), locked === null ? 0 : midiToFreq(notes[locked] + 25, a4)),
+    max: Math.min(4700, Math.max(midiToFreq(Math.max(...notes) + 13, a4), locked === null ? 0 : midiToFreq(notes[locked] + 25, a4))),
   };
 }

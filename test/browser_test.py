@@ -70,6 +70,10 @@ with sync_playwright() as p:
         ("guitar low E 15 cents sharp", "", cents(82.4069, 15), "sharp", "E2"),
         ("guitar B in tune", "", 246.9417, "good", "B3"),
         ("bass low B 25 cents flat", "?instrument=bass&tuning=five", cents(30.8677, -25), "flat", "B0"),
+        ("cuatro high B 14 cents flat", "?instrument=cuatro", cents(246.9417, -14), "flat", "B3"),
+        ("cuatro low B 14 cents sharp", "?instrument=cuatro", cents(123.4708, 14), "sharp", "B2"),
+        ("cello banjo low C 20 cents flat", "?instrument=banjo&tuning=cello-four", cents(65.4064, -20), "flat", "C2"),
+        ("piano C7 12 cents flat of its stretched target", "?instrument=piano", cents(2093.0045, 1.75), "flat", "C7"),
         ("violin E 12 cents sharp", "?instrument=violin", cents(659.2551, 12), "sharp", "E5"),
         ("chromatic F sharp in tune, A4 = 442", "?instrument=chromatic&a4=442", 369.9944 * 442 / 440, "good", "F♯4"),
     ]:
@@ -192,13 +196,37 @@ with sync_playwright() as p:
                     page.click("dialog .main")
                 for tun in page.eval_on_selector_all("#tuning option", "o => o.map(x => x.value)"):
                     page.select_option("#tuning", tun) if page.locator("#tuning").is_visible() else None
+                    if inst == "piano":
+                        continue
                     drawn, wanted = page.locator(".instrument .s").count(), page.locator(".one").count()
+                    if inst == "cuatro":
+                        check("cuatro has 10 pegs", page.locator(".instrument .peg").count() == 10)
                     if drawn != wanted or (inst == "chromatic" and page.locator(".key").count() != 12):
                         check(f"picture of {inst} {tun}", False, f"{drawn} strings drawn, {wanted} wanted")
                 page.wait_for_function("document.querySelectorAll('.instrument .on').length === 1", timeout=8000)
                 if shots:
                     page.locator(".stage").screenshot(path=str(shots / f"inst-{inst}.png"))
             check("every instrument is drawn with its strings", True)
+            page.evaluate("localStorage.clear()")
+            page.select_option("#instrument", "piano")
+            check("piano has 88 keys, one octave of buttons", page.locator("#instrument-view .key").count() == 88 and page.locator(".one").count() == 12)
+            page.wait_for_function("note.textContent === 'A' && octave.textContent === '4' && document.querySelector('.key.on').dataset.m === '69'", timeout=8000)
+            page.wait_for_function("document.querySelectorAll('.key.tuned').length === 1", timeout=8000)
+            page.check("#guide")
+            page.wait_for_function("note.textContent === 'C' && octave.textContent === '3'", timeout=8000)
+            page.wait_for_function("document.querySelectorAll('.key.tuned').length === 2", timeout=8000)
+            page.click("#next-key")
+            page.wait_for_function("note.textContent + accidental.textContent + octave.textContent === 'C♯3'", timeout=8000)
+            check("piano step by step moves on with Next key", True, page.inner_text("#string-hint"))
+            if shots:
+                page.screenshot(path=str(shots / "piano.png"), full_page=True)
+                page.set_viewport_size({"width": 390, "height": 844})
+                page.screenshot(path=str(shots / "piano-phone.png"), full_page=True)
+                page.set_viewport_size({"width": size[0], "height": size[1]})
+            page.uncheck("#guide")
+            page.select_option("#instrument", "guitar")
+            page.select_option("#instrument", "piano")
+            check("piano ticks are kept", page.locator(".key.tuned").count() >= 2)
             page.select_option("#instrument", "guitar")
             page.click("#stop")
             page.evaluate("""() => { const e = document.getElementById('peg-input'); e.value = 0; demo.click(); e.value = 30; e.dispatchEvent(new Event('input')) }""")

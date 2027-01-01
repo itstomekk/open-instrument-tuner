@@ -126,6 +126,11 @@ export class Engine {
     this.source = null;
   }
 
+  /** Cuts hammer and room noise well below a chosen high note. */
+  focus(freq) {
+    if (this.input) this.input.frequency.value = freq ? Math.max(22, freq * 0.6) : 22;
+  }
+
   /** Copies the newest samples into `out`. False when not enough has arrived. */
   latest(out) {
     if (this.written < out.length) return false;

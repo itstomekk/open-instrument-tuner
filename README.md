@@ -43,12 +43,30 @@ The large white line is your own sound, cut to the length of the target note and
 | Guitar | standard, half step down, whole step down, drop D, drop C, DADGAD, open G, open D, open E, 7-string |
 | Bass guitar | standard, drop D, half step down, 5-string, 6-string |
 | Ukulele | high G, low G, D tuning, baritone |
-| Violin, viola, cello, mandolin | standard |
+| Violin, viola, mandolin | standard |
+| Cello | standard, 5-string with high E, 5-string with low F, Bach Suite No. 5, Kodály Sonata |
 | Double bass | orchestral, solo |
-| Banjo | 5-string open G, tenor |
+| Banjo | 5-string: open G, double C, sawmill, drop C, open D. Tenor, Irish tenor, plectrum, Chicago, 6-string, cello banjo with 4 or 5 strings |
+| Puerto Rican cuatro | 10 strings in 5 pairs: B3 B2, E4 E3, A3 A3, D4 D4, G4 G4. Each string of the two octave pairs has its own target |
+| Piano | all 88 keys, with normal, more or no stretch |
 | Bouzouki | Irish, Greek |
 | Any instrument | every note from about 27 to 4500 Hz: voice, piano, flute, shown on a keyboard. Also written pitch for B♭, E♭ and F instruments |
 | My own tuning | type the notes, for example `D2 A2 D3 G3 B3 E4`, and save them under a name |
+
+## 🎹 Tuning a piano
+
+You need a tuning lever and a few rubber or felt wedges. Most keys have two or three strings.
+
+1. Choose **Piano**. Pianos are tuned slightly wide, low keys a little flat and high keys a little sharp, and the targets already include that. Use **More stretch** for a small piano and **No stretch** for a digital one.
+2. Turn on **Step by step**. It starts at C3, goes up to the top, then down to the lowest key. **Next key** moves on, and your ticks are kept for next time.
+3. Mute all strings of the key but one with a wedge, and tune that one.
+4. Free the next string and match it to the first by ear, until the wobble between them stops.
+
+Turn the lever in very small steps. Piano strings are under high tension and can snap. If the whole piano is far too low, call a piano tuner, because it needs more than one pass.
+
+The stretch is an average for pianos, not measured on yours. A professional still does this better.
+
+![Piano mode: a keyboard with the current key marked and one octave of buttons](.github/readme/piano.jpg)
 
 ## 👀 Also on the page
 
@@ -75,6 +93,8 @@ Links can open a tuning or a mode directly: [`?instrument=ukulele`](https://itst
 
 - Chords: 367 of 396 test strums were named exactly right. They were mixed from recorded single notes of three guitars, 33 chords in four conditions each. Most mistakes were a major 7 or a power chord named as the plain major chord. The method was adjusted on the same recordings, so expect less in a real room.
 - All strings: in 40 mixed strums the error was at most 5 cents. Use it as a quick check, then tune the marked strings one at a time.
+
+- Piano: with the key chosen, 84 of 85 recorded keys of one real piano were read correctly, C1 to C8. B7 gave no reading. The three lowest keys were not in the recordings.
 
 Your microphone and room matter more than these numbers. Play one string at a time and mute the others.
 

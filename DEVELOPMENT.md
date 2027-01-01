@@ -35,6 +35,14 @@ The browser test needs `pip install playwright` and `playwright install chromium
 5. **Smoothing.** After a new pluck the page waits 190 ms, until the analysed sound holds only that pluck. Leaving a note takes three frames that agree. Then a median of five, then an average that follows large changes quickly and small ones slowly.
 6. **Target.** The nearest string, or the one the player chose. On a chosen string, 2nd to 4th harmonics are folded down, so a 12th fret harmonic works too. When the pitch is nearly halfway between two strings, both are returned in `either` and the page asks.
 
+## Piano
+
+The 88 targets in `music.js` carry the stretch in the fraction of the MIDI number (`STRETCH`, cents at each A). When a key is chosen, the page listens only within a factor of 1.6 around it, and `Engine.focus` raises the high-pass filter to cut hammer noise. Keys above B6 are read 100 ms after the strike instead of 190, because they fade so fast.
+
+## Pairs of strings
+
+Two strings tuned alike share one target, listed in `pairs`. In the cuatro, strings an octave apart have a target each. `layout` in `instrument.js` says which strings and pegs belong to a target.
+
 ## Chords
 
 `scoreChords` takes the peaks of a 16384-sample spectrum (at 48 kHz), shifts them to the instrument's own tuning, folds them into twelve notes and compares them with 72 patterns. Peaks that sit on an overtone of a stronger, lower peak count less. If all strong peaks belong to one note, it is not a chord.

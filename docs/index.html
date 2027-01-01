@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Open Instrument Tuner: free online tuner for guitar, bass, ukulele and strings</title>
+<title>Open Instrument Tuner: free online tuner for guitar, ukulele, cuatro, strings and piano</title>
 <meta name="description" content="Free tuner in your browser. Play a note and it says tune up or tune down. Names chords too. When the picture of the string stands still, you are in tune. Audio never leaves your device.">
 <link rel="canonical" href="https://itstomekk.github.io/open-instrument-tuner/">
 <meta property="og:title" content="Open Instrument Tuner: see the string stand still">
@@ -99,11 +99,18 @@
   </section>
 
   <section class="strings" id="strings-section" aria-label="Strings">
+    <div id="octaves" class="octaves" hidden>
+      <button id="octave-down" type="button" aria-label="Lower octave">←</button>
+      <b id="octave-name"></b>
+      <button id="octave-up" type="button" aria-label="Higher octave">→</button>
+      <button id="next-key" class="next" type="button" hidden>Next key</button>
+    </div>
     <div id="strings" class="string-row"></div>
     <p class="hint"><span id="string-hint"></span> <button id="to-strum" class="link" type="button" hidden>Check all strings</button></p>
     <div class="tools">
       <label class="check"><input id="guide" type="checkbox"> Step by step</label>
       <label><span class="sr">Capo</span><select id="capo"></select></label>
+      <button id="restart-piano" class="link" type="button" hidden>Clear ticks</button>
       <button id="copy-link" class="link" type="button">Copy link to this tuning</button>
     </div>
   </section>
