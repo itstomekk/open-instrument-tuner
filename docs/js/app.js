@@ -1,6 +1,6 @@
 import { Engine } from "./engine.js";
 import { PitchTracker, PitchSmoother, centsBetween } from "./dsp.js";
-import { INSTRUMENTS, noteName, midiToFreq, parseTuning, findTarget, listeningRange, freqToMidi, formatTuning } from "./music.js";
+import { INSTRUMENTS, noteName, midiToFreq, parseTuning, findTarget, listeningRange, freqToMidi, formatTuning, retuning } from "./music.js";
 import { StringView, HistoryView, SpectrumView, TapeView } from "./draw.js";
 import { InstrumentView } from "./instrument.js";
 import { ChordMode, StrumMode, FretMode, plural } from "./modes.js";
@@ -73,6 +73,7 @@ let locked = null;
 let done = new Set();
 let nextString = null; // step by step: { index, at }
 let guideDone = false;
+let turns = null; // semitones from the usual tuning, per string
 let pianoOctave = 4; // the part of the piano shown as buttons
 
 const PAIRED = new Set(["cuatro", "mandolin", "bouzouki"]);
@@ -95,7 +96,15 @@ function loadTuning() {
   if (!fretted) settings.capo = 0;
   if (tuning.notes) tuning = { ...tuning, notes: tuning.notes.map((m) => m + settings.capo) };
   $("instrument").value = instrument.id;
-  $("tuning").replaceChildren(...tunings.map((t) => new Option(t.label, t.id, false, t.id === tuning.id)));
+  $("tuning").replaceChildren();
+  for (const t of tunings) {
+    let box = $("tuning");
+    if (t.group) {
+      box = [...box.children].find((g) => g.label === t.group) ?? box.appendChild(Object.assign(document.createElement("optgroup"), { label: t.group }));
+    }
+    box.append(new Option(t.label, t.id, false, t.id === tuning.id));
+  }
+  turns = retuning(instrument, { ...tuning, notes: tuning.notes?.map((m) => m - settings.capo) });
   $("tuning").parentElement.hidden = tunings.length < 2;
   $("capo").value = settings.capo;
   $("capo").parentElement.hidden = !fretted;
@@ -139,6 +148,7 @@ const app = {
   level: () => level,
   show: () => show(),
   hear: (freqs) => hear(freqs),
+  startMic: () => start("mic"),
   tuneString(i) {
     setMode("tune");
     lock(i);
@@ -160,6 +170,8 @@ function setMode(name) {
   $("instrument-view").toggleAttribute("hidden", mode === "chords");
   $("strings-section").hidden = !tuning.notes?.length || mode !== "tune";
   $("history-panel").hidden = mode !== "tune";
+  $("book").hidden = mode !== "chords";
+  if (mode !== "chords") modes.chords.book.stop();
   $("peg").hidden = engine.source !== "demo" || mode !== "tune";
   modes[mode]?.enter();
   forget();
@@ -210,7 +222,21 @@ function buildStrings() {
       return box;
     }),
   );
+  $("retune").hidden = !turns;
+  if (turns) setText($("retune"), describeTurns());
   markStrings();
+}
+
+/** "From standard: E2 down 2 to D2." */
+function describeTurns() {
+  const moved = turns.map((t, i) => {
+    const now = tuning.notes[i] - settings.capo;
+    return t && `${nameOf(now - t)} ${t < 0 ? "down" : "up"} ${Math.abs(t)} to ${nameOf(now)}`;
+  }).filter(Boolean);
+  const same = turns.every((t) => t === turns[0]);
+  const text = same ? `From standard: every string ${turns[0] < 0 ? "down" : "up"} ${Math.abs(turns[0])}.` : `From standard, in half steps: ${moved.join(", ")}.`;
+  const risk = Math.max(...turns) >= 2 ? " Strings that go up get tighter and can snap: check that yours allow it." : Math.min(...turns) <= -4 ? " Thicker strings help, because these get slack." : "";
+  return text + risk;
 }
 
 function markStrings(current = null) {
@@ -345,6 +371,7 @@ async function start(kind) {
 }
 
 function stop() {
+  modes.chords.book.stop();
   startNumber++;
   $("mic").disabled = $("demo").disabled = false;
   engine.stop();
@@ -410,6 +437,7 @@ const recent = new Float32Array(1024);
 let levels = [];
 let struckAt = 0;
 let settledAt = 0;
+let signal = 0; // how far the last pluck stood out from the room
 function struck(now) {
   engine.latest(recent);
   level = loudness(recent);
@@ -421,6 +449,7 @@ function struck(now) {
 }
 
 function onStrike(now) {
+  signal = 0;
   tracker.last = null;
   modes[mode]?.strike(now);
   if (mode !== "tune") return;
@@ -453,6 +482,7 @@ function listen(now) {
   }
   if (mode === "tune" && now < settledAt) return;
   const found = tracker.analyse(frame, range());
+  signal = Math.max(signal, tracker.quality);
   if (mode === "fret") {
     if (found.freq && modes.fret.hear(found.freq, now)) show();
     return;
@@ -623,8 +653,22 @@ function show() {
   if (tuning.notes) markStrings(reading.either ? null : reading.index);
 }
 
+/** Shows whether the microphone hears the instrument well enough to be exact. */
+function showSignal() {
+  const on = engine.source === "mic" && (mode === "tune" || mode === "fret");
+  $("signal").hidden = !on;
+  setText($("mic-note"), engine.source === "mic" ? engine.micProblem : "");
+  $("mic-note").hidden = !$("mic-note").textContent;
+  if (!on) return;
+  const heard = signal > 2 && reading;
+  const bars = !heard ? 0 : signal > 25 ? 4 : signal > 10 ? 3 : signal > 4 ? 2 : 1;
+  $("signal").dataset.bars = bars;
+  setText($("signal-text"), ["Waiting for a note", "Weak: move closer", "Fair: closer is better", "Good signal", "Strong signal"][bars]);
+}
+
 function tick(now) {
   listen(now);
+  showSignal();
   if (nextString && now > nextString.at) lock(nextString.index);
   const live = Boolean(reading) && now - reading.at < 400;
   if (mode === "tune") {

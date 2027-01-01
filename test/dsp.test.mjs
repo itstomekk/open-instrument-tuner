@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PitchTracker, PitchSmoother, centsBetween } from "../docs/js/dsp.js";
-import { Spectrum, ChordListener, scoreChords, checkStrum, fingerings, CHORD_TYPES } from "../docs/js/chords.js";
-import { INSTRUMENTS, parseNote, parseTuning, formatTuning, noteName, midiToFreq, findTarget, listeningRange } from "../docs/js/music.js";
+import { Spectrum, ChordListener, scoreChords, checkStrum, fingerings, CHORD_TYPES, variations, BROWSE_TYPES, CHORD_TYPES as TYPES } from "../docs/js/chords.js";
+import { chordsIn, PROGRESSIONS } from "../docs/js/book.js";
+import { INSTRUMENTS, parseNote, parseTuning, formatTuning, noteName, midiToFreq, findTarget, listeningRange, retuning } from "../docs/js/music.js";
 
 // Repeatable noise.
 function random(seed) {
@@ -219,4 +220,90 @@ test("cuatro: the octave strings have their own targets", () => {
   const five = chordStrings.map((i) => notes[i]);
   assert.deepEqual(five.map((m, i) => (i ? m - five[i - 1] : 5)), [5, 5, 5, 5, 5]);
   assert.ok(fingerings(five, 7, "").length && fingerings(five, 2, "m").length);
+});
+
+test("a noisy room: the note is kept, and the room alone is not a note", () => {
+  const rate = 48000;
+  let seed = 3;
+  const hiss = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x3fffffff - 1) * 0.02;
+  const hum = (i) => 0.02 * Math.sin((2 * Math.PI * 50 * i) / rate) + 0.014 * Math.sin((2 * Math.PI * 100 * i) / rate + 1) + 0.01 * Math.sin((2 * Math.PI * 150 * i) / rate + 2);
+  for (const midi of [40, 45, 50, 55, 59, 64]) {
+    const f = midiToFreq(midi) * 2 ** (-12 / 1200);
+    const x = Float32Array.from({ length: rate * 3 }, (_, i) => {
+      const t = i / rate - 1;
+      let v = hiss() + hum(i);
+      if (t > 0) for (let h = 1; h <= 8; h++) v += (0.16 / h) * Math.exp(-t * (0.6 + 0.3 * h)) * Math.sin(2 * Math.PI * f * h * t);
+      return v;
+    });
+    const tracker = new PitchTracker(rate);
+    let wrong = 0, right = 0;
+    for (let end = 8192; end < x.length; end += 1024) {
+      if (end > rate - 1024 && end < rate + 9000) {
+        tracker.last = null;
+        tracker.analyse(x.subarray(end - 8192, end));
+        continue;
+      }
+      const { freq } = tracker.analyse(x.subarray(end - 8192, end));
+      if (end < rate) assert.equal(freq, 0, "the room alone");
+      else if (freq) Math.abs(centsBetween(freq, f)) < 15 ? right++ : wrong++;
+    }
+    assert.ok(right > 60, `midi ${midi}: ${right} good readings`);
+    assert.equal(wrong, 0, `midi ${midi}`);
+  }
+});
+
+test("the chord browser: every shape on every instrument holds the right notes", () => {
+  const ways = [];
+  for (const inst of INSTRUMENTS.filter((i) => ["guitar", "ukulele", "mandolin"].includes(i.id))) {
+    const { notes } = inst.tunings[0];
+    for (let root = 0; root < 12; root++) for (const type of BROWSE_TYPES) {
+      const pcs = new Set(TYPES[type].steps.map((s) => (root + s) % 12));
+      const list = variations(notes, root, type);
+      if (inst.id === "guitar") ways.push(list.length);
+      assert.ok(list.length >= 1, `${inst.id} ${root}${type}`);
+      assert.equal(new Set(list.map((l) => l.frets.join())).size, list.length);
+      for (const { frets } of list) {
+        const heard = frets.map((f, i) => (f === null ? null : (notes[i] + f) % 12)).filter((v) => v !== null);
+        assert.ok(heard.every((pc) => pcs.has(pc)) && heard.includes(root), `${inst.id} ${root}${type} ${frets}`);
+      }
+    }
+  }
+  assert.ok(Math.min(...ways) >= 2, `fewest ways on a guitar: ${Math.min(...ways)}`);
+});
+
+test("progressions are spelled for their key", () => {
+  const names = (id, key) => chordsIn(PROGRESSIONS.find((p) => p.id === id), key).map((c) => noteName(60 + c.root, { accidental: c.accidental }).name + c.type).join(" ");
+  assert.equal(names("pop", 0), "C G Am F");
+  assert.equal(names("rock", 0), "C B♭ F C");
+  assert.equal(names("canon", 2), "D A Bm F♯m G D G A");
+  assert.equal(names("jazz", 10), "Cm7 F7 B♭maj7 B♭maj7");
+  assert.equal(names("andalusian", 9), "Am G F E");
+  assert.equal(names("minor", 4), "Em C G D");
+  assert.equal(names("folia", 2), "Dm A Dm C F C Dm A");
+});
+
+test("retuning says how far each string turns", () => {
+  const guitar = INSTRUMENTS[0];
+  const turns = (id) => retuning(guitar, guitar.tunings.find((t) => t.id === id));
+  assert.deepEqual(turns("open-c"), [-4, -2, -2, 0, 1, 0]);
+  assert.deepEqual(turns("dadgad"), [-2, 0, 0, 0, -2, -2]);
+  assert.equal(turns("standard"), null);
+  assert.equal(turns("seven"), null);
+  assert.equal(turns("nashville"), null);
+});
+
+test("a note that already sounds when the microphone starts is read exactly", () => {
+  for (const midi of [47, 59, 76]) for (const quiet of [300, 1500, 4000, 7000]) {
+    const f = midiToFreq(midi);
+    const x = Float32Array.from({ length: 48000 * 2 }, (_, i) => {
+      if (i < 8192 - quiet) return 0;
+      let v = 0;
+      for (let h = 1; h <= 8; h++) v += (0.1 / h) * Math.sin((2 * Math.PI * f * h * i) / 48000 + h);
+      return v;
+    });
+    const tracker = new PitchTracker(48000);
+    let freq = 0;
+    for (let end = 8192; end < x.length; end += 1024) ({ freq } = tracker.analyse(x.subarray(end - 8192, end)));
+    assert.ok(Math.abs(centsBetween(freq, f)) < 0.3, `midi ${midi}, ${quiet} samples: ${freq}`);
+  }
 });

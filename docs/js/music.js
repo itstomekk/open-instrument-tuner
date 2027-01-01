@@ -65,6 +65,7 @@ export function noteName(exact, { style = "english", accidental = "sharp" } = {}
 export const midiToFreq = (midi, a4 = 440) => a4 * 2 ** ((midi - 69) / 12);
 export const freqToMidi = (freq, a4 = 440) => 69 + 12 * Math.log2(freq / a4);
 
+const inGroup = (group, tunings) => tunings.map((t) => ({ ...t, group }));
 const T = (id, label, notes, accidental = "sharp") => ({ id, label, notes: parseTuning(notes), accidental });
 
 /**
@@ -86,26 +87,57 @@ const pianoKeys = (amount) => Array.from({ length: 88 }, (_, i) => 21 + i + (amo
 export const INSTRUMENTS = [
   { id: "guitar", label: "Guitar", tunings: [
     T("standard", "Standard", "E2 A2 D3 G3 B3 E4"),
-    T("half-down", "Half step down", "Eb2 Ab2 Db3 Gb3 Bb3 Eb4", "flat"),
-    T("whole-down", "Whole step down", "D2 G2 C3 F3 A3 D4"),
-    T("drop-d", "Drop D", "D2 A2 D3 G3 B3 E4"),
-    T("drop-c", "Drop C", "C2 G2 C3 F3 A3 D4"),
-    T("dadgad", "DADGAD", "D2 A2 D3 G3 A3 D4"),
-    T("open-g", "Open G", "D2 G2 D3 G3 B3 D4"),
-    T("open-d", "Open D", "D2 A2 D3 F#3 A3 D4"),
-    T("open-e", "Open E", "E2 B2 E3 G#3 B3 E4"),
-    T("seven", "7-string", "B1 E2 A2 D3 G3 B3 E4"),
+    ...inGroup("All strings lower", [
+      T("half-down", "Half step down", "Eb2 Ab2 Db3 Gb3 Bb3 Eb4", "flat"),
+      T("whole-down", "Whole step down (D standard)", "D2 G2 C3 F3 A3 D4"),
+      T("c-standard", "C standard", "C2 F2 Bb2 Eb3 G3 C4", "flat"),
+      T("b-standard", "B standard", "B1 E2 A2 D3 F#3 B3"),
+    ]),
+    ...inGroup("Drop", [
+      T("drop-d", "Drop D", "D2 A2 D3 G3 B3 E4"),
+      T("double-drop-d", "Double drop D", "D2 A2 D3 G3 B3 D4"),
+      T("drop-c-sharp", "Drop C♯", "C#2 G#2 C#3 F#3 A#3 D#4"),
+      T("drop-c", "Drop C", "C2 G2 C3 F3 A3 D4"),
+      T("drop-b", "Drop B", "B1 F#2 B2 E3 G#3 C#4"),
+      T("drop-a", "Drop A", "A1 E2 A2 D3 F#3 B3"),
+    ]),
+    ...inGroup("Open", [
+      T("open-g", "Open G", "D2 G2 D3 G3 B3 D4"),
+      T("open-d", "Open D", "D2 A2 D3 F#3 A3 D4"),
+      T("open-e", "Open E", "E2 B2 E3 G#3 B3 E4"),
+      T("open-a", "Open A", "E2 A2 E3 A3 C#4 E4"),
+      T("open-c", "Open C", "C2 G2 C3 G3 C4 E4"),
+      T("open-c6", "Open C6", "C2 A2 C3 G3 C4 E4"),
+      T("open-f", "Open F", "F2 A2 C3 F3 C4 F4"),
+      T("open-d-minor", "Open D minor", "D2 A2 D3 F3 A3 D4"),
+      T("open-g-minor", "Open G minor", "D2 G2 D3 G3 Bb3 D4", "flat"),
+    ]),
+    ...inGroup("Folk and experimental", [
+      T("dadgad", "DADGAD", "D2 A2 D3 G3 A3 D4"),
+      T("dgdgcd", "Gsus4 (DGDGCD)", "D2 G2 D3 G3 C4 D4"),
+      T("facgce", "Fmaj9 (FACGCE)", "F2 A2 C3 G3 C4 E4"),
+      T("lute", "Lute", "E2 A2 D3 F#3 B3 E4"),
+      T("fourths", "All fourths", "E2 A2 D3 G3 C4 F4"),
+      T("new-standard", "New Standard (Fripp)", "C2 G2 D3 A3 E4 G4"),
+      T("nashville", "Nashville, thin strings", "E3 A3 D4 G4 B3 E4"),
+    ]),
+    ...inGroup("More strings", [T("seven", "7-string", "B1 E2 A2 D3 G3 B3 E4")]),
   ] },
   { id: "bass", label: "Bass guitar", tunings: [
     T("standard", "Standard", "E1 A1 D2 G2"),
     T("drop-d", "Drop D", "D1 A1 D2 G2"),
     T("half-down", "Half step down", "Eb1 Ab1 Db2 Gb2", "flat"),
+    T("whole-down", "Whole step down", "D1 G1 C2 F2"),
+    T("drop-c", "Drop C", "C1 G1 C2 F2"),
+    T("bead", "BEAD, 4-string low B", "B0 E1 A1 D2"),
+    T("tenor", "Tenor bass", "A1 D2 G2 C3"),
     T("five", "5-string", "B0 E1 A1 D2 G2"),
     T("six", "6-string", "B0 E1 A1 D2 G2 C3"),
   ] },
   { id: "ukulele", label: "Ukulele", tunings: [
     T("standard", "Standard, high G", "G4 C4 E4 A4"),
     T("low-g", "Low G", "G3 C4 E4 A4"),
+    T("slack", "Slack key, open C", "G4 C4 E4 G4"),
     T("d", "D tuning", "A4 D4 F#4 B4"),
     T("baritone", "Baritone", "D3 G3 B3 E4"),
   ] },
@@ -119,7 +151,14 @@ export const INSTRUMENTS = [
     { id: "more", label: "More stretch, small pianos", notes: pianoKeys(1.4), accidental: "sharp", piano: true },
     { id: "equal", label: "No stretch, digital pianos", notes: pianoKeys(0), accidental: "sharp", piano: true },
   ] },
-  { id: "violin", label: "Violin", tunings: [T("standard", "Standard", "G3 D4 A4 E5")] },
+  { id: "violin", label: "Violin", tunings: [
+    T("standard", "Standard", "G3 D4 A4 E5"),
+    T("gdad", "GDAD", "G3 D4 A4 D5"),
+    T("sawmill", "Sawmill (GDGD)", "G3 D4 G4 D5"),
+    T("high-bass", "High bass (ADAE)", "A3 D4 A4 E5"),
+    T("cross-a", "Cross A (AEAE)", "A3 E4 A4 E5"),
+    T("calico", "Calico (AEAC♯)", "A3 E4 A4 C#5"),
+  ] },
   { id: "viola", label: "Viola", tunings: [T("standard", "Standard", "C3 G3 D4 A4")] },
   { id: "cello", label: "Cello", tunings: [
     T("standard", "Standard", "C2 G2 D3 A3"),
@@ -132,7 +171,13 @@ export const INSTRUMENTS = [
     T("standard", "Orchestral", "E1 A1 D2 G2"),
     T("solo", "Solo", "F#1 B1 E2 A2"),
   ] },
-  { id: "mandolin", label: "Mandolin", tunings: [T("standard", "Standard", "G3 D4 A4 E5")] },
+  { id: "mandolin", label: "Mandolin", tunings: [
+    T("standard", "Standard", "G3 D4 A4 E5"),
+    T("gdad", "GDAD", "G3 D4 A4 D5"),
+    T("sawmill", "Sawmill (GDGD)", "G3 D4 G4 D5"),
+    T("high-bass", "High bass (ADAE)", "A3 D4 A4 E5"),
+    T("cross-a", "Cross A (AEAE)", "A3 E4 A4 E5"),
+  ] },
   { id: "banjo", label: "Banjo", tunings: [
     T("open-g", "5-string, open G", "G4 D3 G3 B3 D4"),
     T("double-c", "5-string, double C", "G4 C3 G3 C4 D4"),
@@ -203,4 +248,16 @@ export function listeningRange(notes, a4, locked = null) {
     // On a chosen string its overtones are welcome too, up to the fourth.
     max: Math.min(4700, Math.max(midiToFreq(Math.max(...notes) + 13, a4), locked === null ? 0 : midiToFreq(notes[locked] + 25, a4))),
   };
+}
+
+/**
+ * How far each string turns from the instrument's first tuning, in semitones.
+ * Null when the strings are not the same ones.
+ */
+export function retuning(instrument, tuning) {
+  const [first] = instrument.tunings;
+  if (!tuning.notes?.length || tuning.piano || tuning.id === first.id || first.notes?.length !== tuning.notes.length) return null;
+  const turns = tuning.notes.map((m, i) => m - first.notes[i]);
+  // More than a fifth means other strings, not another tuning.
+  return turns.some((t) => Math.abs(t) > 7) ? null : turns;
 }

@@ -11,9 +11,21 @@ export const CHORD_TYPES = {
   maj7: { label: "major 7", steps: [0, 4, 7, 11] },
   m7: { label: "minor 7", steps: [0, 3, 7, 10] },
   5: { label: "power chord", steps: [0, 7] },
+  // For looking up only: the microphone does not try to tell these apart.
+  // `must`: the notes a fingering may not leave out.
+  sus2: { label: "sus2", steps: [0, 2, 7] },
+  sus4: { label: "sus4", steps: [0, 5, 7] },
+  add9: { label: "add9", steps: [0, 4, 7, 2] },
+  6: { label: "6", steps: [0, 4, 7, 9] },
+  m6: { label: "minor 6", steps: [0, 3, 7, 9] },
+  9: { label: "9", steps: [0, 4, 7, 10, 2], must: [0, 1, 3, 4] },
+  m7b5: { label: "minor 7♭5", steps: [0, 3, 6, 10], must: [0, 1, 2, 3] },
+  dim: { label: "diminished", steps: [0, 3, 6] },
+  dim7: { label: "diminished 7", steps: [0, 3, 6, 9], must: [0, 1, 2, 3] },
+  aug: { label: "augmented", steps: [0, 4, 8] },
 };
 const TYPE_KEYS = ["", "m", "7", "maj7", "m7", "5"]; // object order would put numbers first
-export const chordTypes = () => TYPE_KEYS;
+export const BROWSE_TYPES = ["", "m", "7", "maj7", "m7", "sus2", "sus4", "add9", "6", "m6", "9", "m7b5", "dim", "dim7", "aug", "5"];
 
 const cents = (a, b) => 1200 * Math.log2(a / b);
 
@@ -153,6 +165,11 @@ export class ChordListener {
     this.ones = 0;
     this.other = 0;
   }
+  /** True when a chord explains the strum nearly as well as the best one does. */
+  fits(root, type) {
+    const i = TEMPLATES.findIndex((t) => t.root === root && t.type === type);
+    return Boolean(this.sum) && i >= 0 && (this.sum[winner(this.sum)] - this.sum[i]) / this.count < 0.02;
+  }
   /** @returns {{root, type, offset} | "one" | "unsure" | null} null: keep listening */
   push({ one, scores, offset }) {
     if (one) {
@@ -224,16 +241,19 @@ function fingersFor(frets) {
   const last = frets.lastIndexOf(low);
   const flat = last > first && frets.slice(first, last + 1).every((f) => f !== 0 && f !== null);
   const count = pressed.filter((f) => f === low).length;
-  if (flat && count > 1 && (pressed.length > 4 || last === frets.length - 1)) {
+  // With an open string ringing and enough fingers, nobody lays one flat: open D.
+  const separate = frets.includes(0) && pressed.length <= 4;
+  if (flat && !separate && count > 1 && (pressed.length > 4 || last === frets.length - 1)) {
     return { fingers: pressed.length - count + 1, barre: { fret: low, from: first, to: last } };
   }
   return { fingers: pressed.length, barre: null };
 }
 
-/** Ways to play a chord, easiest first. Each is { frets: (number|null)[], barre }. */
-export function fingerings(notes, root, type, limit = 5) {
+/** Every playable shape, easiest first. Each is { frets: (number|null)[], barre }. */
+function allShapes(notes, root, type) {
   const pcs = CHORD_TYPES[type].steps.map((s) => (root + s) % 12);
-  const must = new Set(pcs.length > 3 ? [pcs[0], pcs[1], pcs[3]] : pcs);
+  const needed = CHORD_TYPES[type].must ?? (pcs.length > 3 ? [0, 1, 3] : pcs.map((_, i) => i));
+  const must = new Set(needed.map((i) => pcs[i]));
   const n = notes.length;
   const lowest = notes.indexOf(Math.min(...notes));
   const need = type === "5" ? 2 : Math.min(n, n >= 6 ? 4 : n);
@@ -249,7 +269,6 @@ export function fingerings(notes, root, type, limit = 5) {
         const played = frets.map((f, s) => (f === null ? -1 : s)).filter((s) => s >= 0);
         if (played.length < need) return;
         if (played.at(-1) - played[0] + 1 !== played.length) return; // a gap needs muting by hand
-        if (type !== "5" && played.at(-1) !== n - 1) return;
         const heard = new Set(played.map((s) => (notes[s] + frets[s]) % 12));
         if ([...must].some((pc) => !heard.has(pc))) return;
         const { fingers, barre } = fingersFor(frets);
@@ -263,6 +282,7 @@ export function fingerings(notes, root, type, limit = 5) {
         let cost = fingers * 1.1 + high * 1.2 + (high - low) * 0.7 + (n - played.length) * 1.5 + (barre ? 1.5 : 0);
         if (lowest === 0 && (notes[bass] + frets[bass]) % 12 !== root) cost += 4;
         if (pcs.some((pc) => !heard.has(pc))) cost += 2;
+        if (type !== "5" && played.at(-1) !== n - 1) cost += 4; // the top string needs muting too
         seen.set(key, { frets: [...frets], barre, cost });
         return;
       }
@@ -280,7 +300,31 @@ export function fingerings(notes, root, type, limit = 5) {
   if (shape) {
     const frets = [...shape].map((c) => (c === "x" ? null : Number(c)));
     const rest = list.filter((l) => l.frets.join() !== frets.join());
-    return [{ frets, barre: fingersFor(frets).barre }, ...rest].slice(0, limit);
+    return [{ frets, barre: fingersFor(frets).barre }, ...rest];
   }
-  return list.slice(0, limit);
+  return list;
+}
+
+/** The easiest ways to play a chord. */
+export const fingerings = (notes, root, type, limit = 5) => allShapes(notes, root, type).slice(0, limit);
+
+const lowestFret = ({ frets }) => Math.min(...frets.filter((f) => f > 0), 99);
+
+/**
+ * Ways that really differ, all along the neck: the easiest first, the rest from the
+ * nut upwards. Two shapes count as the same when one only leaves out a string.
+ */
+export function variations(notes, root, type, limit = 12) {
+  const kept = [];
+  const places = new Map();
+  for (const shape of allShapes(notes, root, type)) {
+    const place = lowestFret(shape);
+    if ((places.get(place) ?? 0) >= 2) continue;
+    if (kept.some((k) => k.frets.every((f, i) => f === null || shape.frets[i] === null || f === shape.frets[i]))) continue;
+    places.set(place, (places.get(place) ?? 0) + 1);
+    kept.push(shape);
+    if (kept.length === limit) break;
+  }
+  const [first, ...rest] = kept;
+  return first ? [first, ...rest.sort((p, q) => lowestFret(p) - lowestFret(q))] : [];
 }

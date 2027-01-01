@@ -73,10 +73,6 @@
       <div class="row">
         <button id="hear-chord" class="quiet" type="button">Hear it</button>
         <button id="other-shape" class="quiet" type="button">Another fingering</button>
-        <span class="lookup">
-          <label><span>Look up</span> <select id="chord-root"></select></label>
-          <label><span class="sr">Chord type</span><select id="chord-type"></select></label>
-        </span>
       </div>
       <ol id="chord-trail" class="trail" aria-label="Chords you played" hidden></ol>
     </div>
@@ -95,7 +91,9 @@
     <div class="start" id="running" hidden>
       <label id="peg" class="peg" hidden>Turn the peg <input id="peg-input" type="range" min="-60" max="60" step="0.5" value="-22"></label>
       <button id="stop" class="quiet" type="button">Stop</button>
+      <p id="signal" class="signal" hidden><i></i><i></i><i></i><i></i> <span id="signal-text"></span></p>
     </div>
+    <p id="mic-note" class="mic-note" hidden></p>
   </section>
 
   <section class="strings" id="strings-section" aria-label="Strings">
@@ -107,12 +105,34 @@
     </div>
     <div id="strings" class="string-row"></div>
     <p class="hint"><span id="string-hint"></span> <button id="to-strum" class="link" type="button" hidden>Check all strings</button></p>
+    <p id="retune" class="hint" hidden></p>
     <div class="tools">
       <label class="check"><input id="guide" type="checkbox"> Step by step</label>
       <label><span class="sr">Capo</span><select id="capo"></select></label>
       <button id="restart-piano" class="link" type="button" hidden>Clear ticks</button>
       <button id="copy-link" class="link" type="button">Copy link to this tuning</button>
     </div>
+  </section>
+
+  <section class="book" id="book" aria-label="Chord browser" hidden>
+    <h2>Popular chords</h2>
+    <div id="popular" class="shapes"></div>
+
+    <h2 id="ways-title"></h2>
+    <div id="roots" class="chips" role="group" aria-label="Chord"></div>
+    <div id="types" class="chips" role="group" aria-label="Chord type"></div>
+    <div id="ways" class="shapes"></div>
+
+    <h2>Progressions</h2>
+    <div class="prog-row">
+      <label><span class="sr">Progression</span><select id="prog"></select></label>
+      <label><span class="sr">Key</span><select id="prog-key"></select></label>
+      <label><span class="sr">Speed</span><select id="prog-tempo"><option value="3.4">Slow</option><option value="2.4" selected>Medium</option><option value="1.7">Fast</option></select></label>
+      <button id="prog-play" class="solid" type="button">Play it</button>
+      <button id="prog-along" type="button">Play along with me</button>
+    </div>
+    <p class="hint"><span id="prog-about"></span> Play along listens to you and moves on when it hears the right chord.</p>
+    <ol id="prog-chords" class="shapes"></ol>
   </section>
 
   <section class="panels">

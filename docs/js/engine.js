@@ -2,6 +2,18 @@
 
 const RING = 1 << 16;
 
+/** What may spoil the readings of this microphone, in words for the player, or "". */
+function problemWith(track) {
+  const now = track.getSettings?.() ?? {};
+  if ((now.sampleRate && now.sampleRate <= 16000) || /bluetooth|airpods|hands-?free|buds/i.test(track.label)) {
+    return "A Bluetooth microphone cuts off much of the sound. The built-in one reads better: choose it in Settings.";
+  }
+  if (now.noiseSuppression === true || now.echoCancellation === true) {
+    return "Your device filters the microphone for speech, which can cut off ringing notes. Play a little louder and closer.";
+  }
+  return "";
+}
+
 export class Engine {
   constructor() {
     this.ctx = null;
@@ -12,23 +24,30 @@ export class Engine {
     this.onEnded = () => {};
   }
 
+  /** Quick taps may ask again while the audio is still starting: it starts once. */
   async open() {
-    if (!this.ctx) {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
-      await ctx.audioWorklet.addModule(new URL("./worklet.js", import.meta.url));
-      this.ctx = ctx;
-      this.tap = new AudioWorkletNode(ctx, "tap", { channelCount: 1, channelCountMode: "explicit" });
-      this.tap.port.onmessage = ({ data }) => {
-        for (let i = 0; i < data.length; i++) this.ring[(this.written + i) & (RING - 1)] = data[i];
-        this.written += data.length;
-      };
-      this.tap.connect(ctx.destination); // silent, keeps the node running
-      this.input = new BiquadFilterNode(ctx, { type: "highpass", frequency: 22, Q: 0.7 });
-      this.analyser = new AnalyserNode(ctx, { fftSize: 8192, smoothingTimeConstant: 0.75, minDecibels: -110, maxDecibels: -20 });
-      this.input.connect(this.tap);
-      this.input.connect(this.analyser);
-    }
+    this.opening ??= this.build().catch((error) => {
+      this.opening = null;
+      throw error;
+    });
+    await this.opening;
     await this.ctx.resume();
+  }
+
+  async build() {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
+    await ctx.audioWorklet.addModule(new URL("./worklet.js", import.meta.url));
+    this.ctx = ctx;
+    this.tap = new AudioWorkletNode(ctx, "tap", { channelCount: 1, channelCountMode: "explicit" });
+    this.tap.port.onmessage = ({ data }) => {
+      for (let i = 0; i < data.length; i++) this.ring[(this.written + i) & (RING - 1)] = data[i];
+      this.written += data.length;
+    };
+    this.tap.connect(ctx.destination); // silent, keeps the node running
+    this.input = new BiquadFilterNode(ctx, { type: "highpass", frequency: 22, Q: 0.7 });
+    this.analyser = new AnalyserNode(ctx, { fftSize: 8192, smoothingTimeConstant: 0.75, minDecibels: -110, maxDecibels: -20 });
+    this.input.connect(this.tap);
+    this.input.connect(this.analyser);
   }
 
   get sampleRate() {
@@ -57,6 +76,7 @@ export class Engine {
       if (this.stream === stream) this.onEnded();
     });
     this.source = "mic";
+    this.micProblem = problemWith(stream.getAudioTracks()[0]);
   }
 
   /**
@@ -146,40 +166,76 @@ export class Engine {
     return this.ring[i & (RING - 1)] * (1 - f) + this.ring[(i + 1) & (RING - 1)] * f;
   }
 
-  /** Plays reference notes, strummed. The tuner should not listen until they end. */
-  async playReference(freqs, seconds = 3) {
-    await this.open();
-    this.stopReference();
+  /** Strummed notes as a buffer. */
+  render(freqs, seconds) {
     const rate = this.sampleRate;
     const length = Math.floor(rate * seconds);
     const buffer = this.ctx.createBuffer(1, length, rate);
     const out = buffer.getChannelData(0);
-    let peak = 0;
     freqs.forEach((freq, k) => {
       const from = Math.floor(k * 0.03 * rate);
       for (let h = 1; h <= 16 && h * freq < rate / 2.2; h++) {
         const w = (2 * Math.PI * freq * h) / rate;
-        const decay = (0.7 + 0.28 * h) / rate;
+        // A decaying sine from its two last values: far quicker than Math.sin.
+        const fade = Math.exp(-(0.7 + 0.28 * h) / rate);
+        const turn = 2 * fade * Math.cos(w);
         // Small speakers cannot play deep fundamentals; the overtones carry the pitch.
-        const a = 1 / h ** (freq < 130 ? 0.8 : 1.3);
-        for (let i = from; i < length; i++) out[i] += a * Math.exp((from - i) * decay) * Math.sin(w * (i - from));
+        let b = 0;
+        let a = (fade * Math.sin(w)) / h ** (freq < 130 ? 0.8 : 1.3);
+        for (let i = from + 1; i < length; i++) {
+          out[i] += a;
+          const next = turn * a - fade * fade * b;
+          b = a;
+          a = next;
+        }
       }
     });
+    let peak = 1e-9;
     for (const v of out) peak = Math.max(peak, Math.abs(v));
     for (let i = 0; i < length; i++) {
       out[i] *= (0.6 / peak) * Math.min(1, i / (rate * 0.004)) * Math.min(1, (length - i) / (rate * 0.15));
     }
+    return buffer;
+  }
+
+  /** Plays a buffer at a time of the audio clock; the one before it fades out. */
+  playAt(buffer, when, gain = 1) {
+    this.fadeReference(when);
     const node = new AudioBufferSourceNode(this.ctx, { buffer });
-    node.connect(this.ctx.destination);
-    node.start();
-    this.reference = node;
+    const volume = new GainNode(this.ctx, { gain });
+    node.connect(volume).connect(this.ctx.destination);
+    node.start(when);
+    this.sounding = [...(this.sounding ?? []), { node, volume }];
+    node.addEventListener("ended", () => (this.sounding = this.sounding.filter((s) => s.node !== node)));
+    return node;
+  }
+
+  fadeReference(when) {
+    for (const s of this.sounding ?? []) {
+      if (s.fading) continue;
+      s.fading = true;
+      s.volume.gain.setTargetAtTime(0, when, 0.02);
+      s.node.stop(when + 0.15);
+    }
+  }
+
+  /** Plays reference notes, strummed. The tuner should not listen until they end. */
+  async playReference(freqs, seconds = 3) {
+    await this.open();
+    this.stopReference();
+    const node = this.playAt(this.render(freqs, seconds), this.ctx.currentTime);
     this.quietUntil = performance.now() + seconds * 1000 + 200;
-    return new Promise((done) => (node.onended = done));
+    return new Promise((done) => node.addEventListener("ended", done));
   }
 
   stopReference() {
-    this.reference?.stop();
-    this.reference = null;
-    this.quietUntil = Math.min(this.quietUntil, performance.now() + 250);
+    const now = this.ctx?.currentTime ?? 0;
+    for (const s of this.sounding ?? []) {
+      s.volume.gain.cancelScheduledValues(now);
+      s.volume.gain.setTargetAtTime(0, now, 0.02);
+      s.node.stop(now + 0.15);
+      s.fading = true;
+    }
+    this.quietUntil = Math.min(this.quietUntil, performance.now() + 400);
   }
 }

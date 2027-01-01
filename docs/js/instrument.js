@@ -256,7 +256,7 @@ export function drawChordBox(svg, { frets, barre }, names, label) {
   let out = "";
   for (let i = 0; i < n; i++) out += line(x(i), top, x(i), top + rows * step, "grid");
   for (let f = 0; f <= rows; f++) out += line(x(0), top + f * step, x(n - 1), top + f * step, "grid");
-  out += from === 1 ? line(x(0) - 2, top, x(n - 1) + 2, top, "nut") : `<text class="small" x="26" y="${y(from) + 8}">${from}</text>`;
+  out += from === 1 ? line(x(0) - 2, top, x(n - 1) + 2, top, "nut") : `<text class="small" x="22" y="${y(from) + 8}">${from}</text>`;
   if (barre) out += `<rect class="dot" x="${x(barre.from) - r}" y="${y(barre.fret) - r}" width="${x(barre.to) - x(barre.from) + 2 * r}" height="${2 * r}" rx="${r}"/>`;
   frets.forEach((f, i) => {
     if (f === null || f === 0) out += `<text class="small" x="${x(i)}" y="34">${f === null ? "×" : "○"}</text>`;

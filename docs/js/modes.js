@@ -6,14 +6,19 @@
 //   demo(k)              notes for the k-th pluck of the demo
 // `app` gives them the engine, the settings and the current tuning.
 
-import { ChordListener, Spectrum, CHORD_TYPES, scoreChords, checkStrum, fingerings } from "./chords.js";
+import { ChordListener, Spectrum, CHORD_TYPES, scoreChords, checkStrum, variations } from "./chords.js";
 import { InstrumentView, SIGN, drawChordBox } from "./instrument.js";
 import { centsBetween } from "./dsp.js";
 import { midiToFreq, freqToMidi, noteName } from "./music.js";
+import { ChordBook } from "./book.js";
 
 const $ = (id) => document.getElementById(id);
 const signed = (c) => (Math.round(c) === 0 ? "0" : c > 0 ? `+${Math.round(c)}` : `−${Math.round(-c)}`);
 export const plural = (n) => `${n} ${n === 1 ? "cent" : "cents"}`;
+
+function setLabel(el, text) {
+  if (el.textContent !== text) el.textContent = text;
+}
 
 /** One box per string, with a sign and a number under the name. */
 function stringCells(box, app, results, onPick) {
@@ -38,8 +43,10 @@ function stringCells(box, app, results, onPick) {
 
 // ---------- chords ----------
 
-const SUFFIX = { "": "", m: "m", 7: "7", maj7: "maj7", m7: "m7", 5: "5" };
-const FLAT_ROOTS = { "": [1, 3, 8, 10], 7: [1, 3, 8, 10], maj7: [1, 3, 8, 10], 5: [3, 8, 10], m: [3, 10], m7: [3, 10] };
+const suffix = (type) => type.replace("b5", "♭5");
+const isMinor = (type) => /^(m(?!aj)|dim)/.test(type);
+/** The usual spelling of a root when no key is given: E♭ major, but C♯ minor. */
+const flatRoots = (type) => (isMinor(type) ? [3, 10] : type === "5" ? [3, 8, 10] : [1, 3, 8, 10]);
 const WITH_BOX = new Set(["cuatro", "guitar", "ukulele", "mandolin", "banjo", "bouzouki", "custom"]);
 
 export class ChordMode {
@@ -50,19 +57,69 @@ export class ChordMode {
     this.trail = [];
     this.chord = null;
     this.shape = 0;
-    $("chord-root").addEventListener("change", () => this.lookUp());
-    $("chord-type").addEventListener("change", () => this.lookUp());
     $("other-shape").addEventListener("click", () => {
-      this.shape = (this.shape + 1) % this.shapes.length;
-      this.draw();
+      this.pick((this.shape + 1) % this.shapes.length, false);
     });
-    $("hear-chord").addEventListener("click", () => app.hear(this.sounding().map((m) => midiToFreq(m, app.settings.a4))));
+    this.picked = new Map(); // fingerings the player prefers, by tuning and chord
+    this.found = new Map();
+    this.practice = null;
+    this.book = new ChordBook(app, this);
+    $("hear-chord").addEventListener("click", () => this.play());
   }
 
-  name({ root, type }) {
+  name({ root, type, accidental }) {
     const midi = 60 + root + (this.app.tuning().transpose ?? 0);
-    const accidental = FLAT_ROOTS[type].includes(((midi % 12) + 12) % 12) ? "flat" : "sharp";
+    accidental ??= flatRoots(type).includes(((midi % 12) + 12) % 12) ? "flat" : "sharp";
     return noteName(midi, { style: this.app.settings.style, accidental }).name;
+  }
+  label(chord) {
+    return this.name(chord) + suffix(chord.type);
+  }
+
+  /** All the ways to play a chord: shapes on the strings, or positions on a keyboard. */
+  shapesOf({ root, type }) {
+    const strings = this.stringsInBox();
+    const id = `${strings}|${root}|${type}`;
+    if (!this.found.has(id)) {
+      const steps = [...CHORD_TYPES[type].steps].sort((a, b) => a - b);
+      this.found.set(id, strings
+        ? variations(strings, root, type)
+        : steps.map((_, turn) => ({ turn, keys: steps.map((_, i) => 48 + root + steps[(turn + i) % steps.length] + (turn + i >= steps.length ? 12 : 0)) })));
+    }
+    return this.found.get(id);
+  }
+  preferred({ root, type }) {
+    return this.picked.get(`${this.stringsInBox()}|${root}|${type}`) ?? 0;
+  }
+  shapeOf(chord) {
+    return this.shapesOf(chord)[this.preferred(chord)];
+  }
+  soundOf(chord, shape = this.shapeOf(chord)) {
+    if (shape?.keys) return shape.keys;
+    if (!shape) return CHORD_TYPES[chord.type].steps.map((s) => 48 + chord.root + s);
+    return this.stringsInBox().map((m, i) => (shape.frets[i] === null ? null : m + shape.frets[i])).filter((m) => m !== null);
+  }
+
+  /** The player tapped one of the ways to play the current chord. */
+  pick(index, sound = true) {
+    this.shape = index;
+    this.picked.set(`${this.stringsInBox()}|${this.chord.root}|${this.chord.type}`, index);
+    this.draw();
+    this.book.redraw();
+    if (sound) this.play();
+  }
+  /** The player tapped a chord somewhere, or the progression reached it. */
+  choose(chord, { quiet = false } = {}) {
+    if (!quiet) this.book.stop();
+    this.message = null;
+    this.looked = true;
+    this.set({ ...chord, offset: 0 }, false);
+    this.drawTrail();
+    this.app.show();
+    if (!quiet) this.play();
+  }
+  play() {
+    this.app.hear(this.sounding().map((m) => midiToFreq(m, this.app.settings.a4)));
   }
 
   enter() {
@@ -72,16 +129,11 @@ export class ChordMode {
     this.listener.strum();
     this.readyAt = 0;
     this.nextAt = 0;
-    this.fillLists();
+    this.looked = false;
+    this.practice = null;
     this.set(this.chord ?? { root: 0, type: "" }, false);
-    this.heard = false;
     this.drawTrail();
-  }
-
-  fillLists() {
-    const type = this.chord?.type ?? "";
-    $("chord-root").replaceChildren(...Array.from({ length: 12 }, (_, root) => new Option(this.name({ root, type }), root)));
-    $("chord-type").replaceChildren(...["", "m", "7", "maj7", "m7", "5"].map((t) => new Option(CHORD_TYPES[t].label, t)));
+    this.book.enter();
   }
 
   /** The strings the box shows. A banjo's short string only drones along. */
@@ -95,19 +147,9 @@ export class ChordMode {
   set(chord, heard = true) {
     this.chord = chord;
     this.heard = heard;
-    this.shape = 0;
-    const strings = this.stringsInBox();
-    this.shapes = strings ? fingerings(strings, chord.root, chord.type) : [];
-    $("chord-root").value = chord.root;
-    $("chord-type").value = chord.type;
+    this.shapes = this.shapesOf(chord);
+    this.shape = this.preferred(chord);
     this.draw();
-  }
-
-  lookUp() {
-    this.message = null;
-    this.set({ root: Number($("chord-root").value), type: $("chord-type").value, offset: 0 }, false);
-    this.drawTrail();
-    this.app.show();
   }
 
   tones() {
@@ -115,17 +157,16 @@ export class ChordMode {
   }
 
   sounding() {
-    const strings = this.stringsInBox();
-    const shape = this.shapes[this.shape];
-    if (!shape) return CHORD_TYPES[this.chord.type].steps.map((s) => 48 + this.chord.root + s);
-    return strings.map((m, i) => (shape.frets[i] === null ? null : m + shape.frets[i])).filter((m) => m !== null);
+    return this.soundOf(this.chord, this.shapes[this.shape]);
   }
 
   draw() {
     const shape = this.shapes[this.shape];
     $("other-shape").hidden = this.shapes.length < 2;
-    const label = this.name(this.chord) + SUFFIX[this.chord.type];
-    if (!shape) {
+    setLabel($("other-shape"), this.stringsInBox() ? "Another fingering" : "Another position");
+    if (this.book?.shownFor !== undefined) this.book.sync();
+    const label = this.label(this.chord);
+    if (!shape?.frets) {
       if (!this.keys.keys?.[0]?.isConnected) this.keys.build("chromatic", "", null);
       this.keys.press(this.tones());
       $("diagram").setAttribute("aria-label", `${label} on a keyboard`);
@@ -136,12 +177,14 @@ export class ChordMode {
     drawChordBox($("diagram"), shape, strings.map((m) => this.app.shown(m).name), `${label}: ${spoken}`);
   }
 
+  /** The chords played so far, or the progression while playing along. */
   drawTrail() {
+    const list = this.practice?.chords ?? this.trail;
     $("chord-trail").replaceChildren(
-      ...this.trail.map((c) => {
+      ...list.map((c, i) => {
         const item = document.createElement("li");
-        const button = Object.assign(document.createElement("button"), { type: "button", textContent: this.name(c) + SUFFIX[c.type] });
-        if (c === this.chord) button.setAttribute("aria-current", "true");
+        const button = Object.assign(document.createElement("button"), { type: "button", textContent: this.label(c) });
+        if (this.practice ? i === this.practice.at : c === this.chord) button.setAttribute("aria-current", "true");
         button.addEventListener("click", () => {
           this.set(c);
           this.drawTrail();
@@ -151,11 +194,12 @@ export class ChordMode {
         return item;
       }),
     );
-    $("chord-trail").hidden = this.trail.length === 0;
+    $("chord-trail").hidden = list.length === 0;
   }
 
   strike(now) {
     this.listener.strum();
+    if (this.practice) this.practice.struck = true;
     // The analysis looks back a third of a second. Wait until all of it is this strum.
     this.readyAt = now + 390;
   }
@@ -169,6 +213,7 @@ export class ChordMode {
     if (this.app.level() < 0.003 || !engine.latest(this.buffer)) return false;
     const answer = this.listener.push(scoreChords(this.spectrum.measure(this.buffer), settings.a4));
     if (answer === null) return false;
+    if (this.practice) return this.judge(answer, now);
     if (typeof answer === "string") {
       this.message = answer;
       return true;
@@ -185,29 +230,77 @@ export class ChordMode {
     return true;
   }
 
+  // ---------- playing along ----------
+
+  startPractice(chords, mark) {
+    this.practice = { chords, mark, at: 0, struck: false, last: null, note: "", began: null, best: null };
+    this.listener.strum();
+    this.expect();
+  }
+  expect() {
+    const p = this.practice;
+    p.mark(p.at);
+    this.set({ ...p.chords[p.at], offset: 0 }, false);
+    this.drawTrail();
+    this.app.show();
+  }
+  /** Was that the chord we are waiting for? */
+  judge(answer, now) {
+    const p = this.practice;
+    const want = p.chords[p.at];
+    if (typeof answer === "string") {
+      if (!p.struck) return false;
+      p.note = answer === "one" ? "Strum at least three strings together." : "Not clear. Let every string ring.";
+      return true;
+    }
+    const right = (answer.root === want.root && (answer.type === "5" || isMinor(answer.type) === isMinor(want.type))) || this.listener.fits(want.root, want.type);
+    // The tail of the strum just accepted says nothing about the next chord.
+    if (!p.struck && (!right || answer.root === p.last)) return false;
+    if (!right) {
+      p.note = `That sounded like ${this.label(answer)}.`;
+      return true;
+    }
+    p.struck = false;
+    p.last = want.root;
+    p.note = "";
+    p.began ??= now;
+    p.at++;
+    if (p.at === p.chords.length) {
+      const seconds = (now - p.began) / 1000;
+      const record = p.best === null || seconds < p.best;
+      p.note = `Round done in ${seconds.toFixed(1)} s.${p.best !== null && record ? " Your best so far." : ""}`;
+      p.best = record ? seconds : p.best;
+      p.at = 0;
+      p.began = null;
+    }
+    this.expect();
+    return true;
+  }
+
   view() {
     const running = Boolean(this.app.engine.source);
+    if (this.practice && !running) this.book.stop();
+    if (this.practice) {
+      const p = this.practice;
+      const next = p.chords[(p.at + 1) % p.chords.length];
+      return { note: this.label(this.chord), verdict: `Play ${this.label(this.chord)}`, detail: `${p.note ? `${p.note} ` : ""}Chord ${p.at + 1} of ${p.chords.length}, then ${this.label(next)}.`, state: "idle", bright: true };
+    }
     if (this.message) {
       return this.message === "one"
         ? { verdict: "One note", detail: "Strum at least three strings together.", state: "idle" }
         : { verdict: "Not sure", detail: "Let every string ring and strum once more.", state: "idle" };
     }
-    if (running && !this.heard && this.trail.length === 0 && !this.looked()) return { verdict: "Strum a chord", detail: "Let it ring for a second.", state: "idle" };
+    if (running && !this.heard && this.trail.length === 0 && !this.looked) return { verdict: "Strum a chord", detail: "Let it ring for a second.", state: "idle" };
     const c = this.chord;
-    const tones = this.tones().map((pc) => this.name({ root: pc, type: c.type })).join(" ");
+    const tones = this.tones().map((pc) => this.name({ root: pc, type: c.type, accidental: c.accidental })).join(" ");
     const off = this.heard && Math.abs(c.offset ?? 0) > 12 ? ` Your instrument is about ${plural(Math.round(Math.abs(c.offset)))} ${c.offset < 0 ? "low" : "high"}.` : "";
-    return { note: this.name(c) + SUFFIX[c.type], verdict: `${this.name(c)} ${CHORD_TYPES[c.type].label}`, detail: `Notes: ${tones}.${off}`, state: "idle", bright: true };
-  }
-  looked() {
-    return this.chord.root !== 0 || this.chord.type !== "";
+    return { note: this.label(c), verdict: `${this.name(c)} ${CHORD_TYPES[c.type].label}`, detail: `Notes: ${tones}.${off}`, state: "idle", bright: true };
   }
 
   demo(k) {
     const [root, type] = [[0, ""], [7, ""], [9, "m"], [5, ""]][k % 4];
-    const strings = this.stringsInBox();
-    const shape = strings && fingerings(strings, root, type, 1)[0];
-    const notes = shape ? strings.map((m, i) => (shape.frets[i] === null ? null : m + shape.frets[i])).filter((m) => m !== null) : CHORD_TYPES[type].steps.map((s) => 48 + root + s);
-    return notes.map((m) => ({ freq: midiToFreq(m, this.app.settings.a4) }));
+    const chord = this.practice ? this.chord : { root, type };
+    return this.soundOf(chord).map((m) => ({ freq: midiToFreq(m, this.app.settings.a4) }));
   }
 }
 

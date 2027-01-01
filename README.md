@@ -26,7 +26,13 @@ The large white line is your own sound, cut to the length of the target note and
 
 **Tune.** One string at a time. Turn on **Step by step** and it leads you from the first string to the last.
 
-**Chords.** Strum and it names the chord and shows a way to play it. Major, minor, 7, major 7, minor 7 and power chords. You can also look up a chord, hear it and see other fingerings.
+**Chords.** Strum and it names the chord and shows a way to play it. Major, minor, 7, major 7, minor 7 and power chords.
+
+Below it is a **chord browser**: popular chords first, then 16 chord types on every root, each with up to 12 ways to play it along the neck. Tap one to hear it. It works for every fretted instrument and tuning on the page; the piano shows inversions.
+
+**Progressions.** Twelve of the best known ones, from the pop loop and the 12-bar blues to flamenco and Pachelbel, in any key. **Play it** plays them for you. **Play along with me** listens to your instrument, moves on when it hears the right chord, and times each round.
+
+![Progressions with a chord box for each step](.github/readme/progressions.jpg)
 
 ![Chord mode: a strummed chord is named, with a chord box showing where the fingers go](.github/readme/chords.jpg)
 
@@ -40,10 +46,11 @@ The large white line is your own sound, cut to the length of the target note and
 
 | Instrument | Tunings |
 |---|---|
-| Guitar | standard, half step down, whole step down, drop D, drop C, DADGAD, open G, open D, open E, 7-string |
-| Bass guitar | standard, drop D, half step down, 5-string, 6-string |
-| Ukulele | high G, low G, D tuning, baritone |
-| Violin, viola, mandolin | standard |
+| Guitar | 28 tunings: standard, lower ones down to B, drop D to drop A, open G, D, E, A, C, C6, F, D minor and G minor, DADGAD, all fourths, New Standard, Nashville, lute, 7-string and more |
+| Bass guitar | standard, drop D, half step down, whole step down, drop C, BEAD, tenor, 5-string, 6-string |
+| Ukulele | high G, low G, slack key, D tuning, baritone |
+| Violin, mandolin | standard, GDAD, sawmill, high bass, cross A; calico on the violin |
+| Viola | standard |
 | Cello | standard, 5-string with high E, 5-string with low F, Bach Suite No. 5, Kodály Sonata |
 | Double bass | orchestral, solo |
 | Banjo | 5-string: open G, double C, sawmill, drop C, open D. Tenor, Irish tenor, plectrum, Chicago, 6-string, cello banjo with 4 or 5 strings |
@@ -70,6 +77,8 @@ The stretch is an average for pianos, not measured on yours. A professional stil
 
 ## 👀 Also on the page
 
+- **Signal**: four bars show whether the microphone hears you well enough. The page also says when a Bluetooth microphone or a speech filter is in the way.
+- **Retuning**: for another tuning, how far each string turns from standard, with a warning when strings get tighter.
 - **Capo**: choose the fret and the targets move with it.
 - **Copy link**: sends a tuning to someone else. It does not change their own settings.
 - **Hear**: plays the right note for each string.
@@ -91,6 +100,7 @@ Links can open a tuning or a mode directly: [`?instrument=ukulele`](https://itst
 - On generated tones, every semitone from B0 to C8 was within 0.2 cents. A cent is 1/100 of a semitone.
 - On 38 recordings of real guitars, basses, violin and cello, it found the right note in the right octave in all 4126 readings.
 
+- Noise: 50 recorded notes of six instruments were mixed with hiss, mains hum and echo. With loud hiss, 16% of the moments gave no reading (52% before version 1.4). A wrong note showed up only with echo and hiss together, in 2% of the moments. Half of the readings of plucked strings were within about 1.5 cents of the clean recording in every case.
 - Chords: 367 of 396 test strums were named exactly right. They were mixed from recorded single notes of three guitars, 33 chords in four conditions each. Most mistakes were a major 7 or a power chord named as the plain major chord. The method was adjusted on the same recordings, so expect less in a real room.
 - All strings: in 40 mixed strums the error was at most 5 cents. Use it as a quick check, then tune the marked strings one at a time.
 
