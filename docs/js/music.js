@@ -1,23 +1,5 @@
 // Notes, note names and tunings.
 
-const LETTER = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11, H: 11 };
-
-/** "E2", "Bb1", "F#4" -> MIDI number, or null. */
-export function parseNote(text) {
-  const m = /^([A-Ha-h])([#♯b♭]?)(-?\d)$/.exec(text.trim());
-  if (!m) return null;
-  const shift = m[2] === "" ? 0 : m[2] === "#" || m[2] === "♯" ? 1 : -1;
-  const midi = 12 * (Number(m[3]) + 1) + LETTER[m[1].toUpperCase()] + shift;
-  return midi >= 21 && midi <= 108 ? midi : null;
-}
-
-/** "D2 A2 D3" -> [38, 45, 50], or null when any note is not understood. */
-export function parseTuning(text) {
-  const parts = text.trim().split(/[\s,]+/).filter(Boolean);
-  const notes = parts.map(parseNote);
-  return notes.length >= 1 && notes.length <= 12 && notes.every((n) => n !== null) ? notes : null;
-}
-
 const NAMES = {
   english: {
     sharp: ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"],
@@ -32,6 +14,45 @@ const NAMES = {
     flat: ["Do", "Re♭", "Re", "Mi♭", "Mi", "Fa", "Sol♭", "Sol", "La♭", "La", "Si♭", "Si"],
   },
 };
+
+const plain = (name) => name.replace("♯", "#").replace("♭", "b").toLowerCase();
+
+/** Every spelling of a style, for reading typed notes: "bb" -> 10. */
+function spellings(style) {
+  const map = new Map();
+  for (const list of Object.values(NAMES[style])) list.forEach((name, pc) => map.set(plain(name), pc));
+  return map;
+}
+const SPELLINGS = { english: spellings("english"), german: spellings("german"), solfege: spellings("solfege") };
+// English habits that do no harm elsewhere. In the German style B stays B flat.
+for (const [name, pc] of [["cb", 11], ["fb", 4], ["e#", 5], ["b#", 0], ["h", 11]]) SPELLINGS.english.set(name, pc);
+SPELLINGS.german.set("bb", 10);
+
+/** "E2", "Bb1", "F#4" -> MIDI number, or null. `style` decides what B means. */
+export function parseNote(text, style = "english") {
+  const m = /^([a-z]+[#♯b♭]?)(-?\d)$/i.exec(text.trim());
+  if (!m) return null;
+  const name = plain(m[1]);
+  const pc = SPELLINGS[style].get(name) ?? SPELLINGS.english.get(name);
+  if (pc === undefined) return null;
+  // C flat and B sharp belong to the neighbouring octave.
+  const midi = 12 * (Number(m[2]) + 1) + pc + (name === "cb" ? -12 : name === "b#" ? 12 : 0);
+  return midi >= 21 && midi <= 108 ? midi : null;
+}
+
+/** "D2 A2 D3" -> [38, 45, 50], or null when any note is not understood. */
+export function parseTuning(text, style = "english") {
+  const parts = text.trim().split(/[\s,]+/).filter(Boolean);
+  const notes = parts.map((p) => parseNote(p, style));
+  return notes.length >= 1 && notes.length <= 12 && notes.every((n) => n !== null) ? notes : null;
+}
+
+/** The reverse of parseTuning, so what is shown can be typed back. */
+export const formatTuning = (notes, style = "english") =>
+  notes.map((midi) => {
+    const { name, octave } = noteName(midi, { style });
+    return name.replace("♯", "#") + octave;
+  }).join(" ");
 
 export function noteName(midi, { style = "english", accidental = "sharp" } = {}) {
   return {
@@ -116,18 +137,27 @@ export function findTarget(freq, notes, a4, locked = null) {
   }
   let index = 0;
   let best = Infinity;
-  notes.forEach((midi, i) => {
-    const d = Math.abs(freqToMidi(freq, a4) - midi);
+  const away = notes.map((midi) => Math.abs(freqToMidi(freq, a4) - midi));
+  away.forEach((d, i) => {
     if (d < best) [best, index] = [d, i];
   });
+  // Far from every string and nearly halfway between two: a guess could send the
+  // player the wrong way, so say which two it may be.
+  if (best > 1) {
+    const second = away.reduce((b, d, i) => (notes[i] !== notes[index] && (b === null || d < away[b]) ? i : b), null);
+    if (second !== null && away[second] - best < 1.5) {
+      return { index, midi: notes[index], freq, target: midiToFreq(notes[index], a4), either: [index, second].sort((p, q) => notes[p] - notes[q]) };
+    }
+  }
   return { index, midi: notes[index], freq, target: midiToFreq(notes[index], a4) };
 }
 
 /** Frequencies worth listening to for a tuning: a fifth below to an octave above. */
-export function listeningRange(notes, a4) {
+export function listeningRange(notes, a4, locked = null) {
   if (!notes || notes.length === 0) return { min: 27, max: 4500 };
   return {
     min: Math.max(24, midiToFreq(Math.min(...notes) - 7, a4)),
-    max: midiToFreq(Math.max(...notes) + 13, a4),
+    // On a chosen string its overtones are welcome too, up to the fourth.
+    max: Math.max(midiToFreq(Math.max(...notes) + 13, a4), locked === null ? 0 : midiToFreq(notes[locked] + 25, a4)),
   };
 }

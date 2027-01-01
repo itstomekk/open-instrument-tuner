@@ -60,6 +60,8 @@ SHAPES.custom = SHAPES.guitar;
 
 const line = (x1, y1, x2, y2, c = "line") => `<line class="${c}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
 
+export const SIGN = { flat: "↑", sharp: "↓", good: "✓", unsure: "?" };
+
 export class InstrumentView {
   constructor(svg) {
     this.svg = svg;
@@ -68,7 +70,7 @@ export class InstrumentView {
     this.swing = 0;
   }
 
-  build(id, label, notes) {
+  build(id, label, notes, capo = 0) {
     this.current = undefined;
     this.svg.setAttribute("viewBox", `0 0 ${W} 320`);
     this.keys = null;
@@ -94,6 +96,11 @@ export class InstrumentView {
       ? `<path class="neck" d="M${s.nut} ${MID - h}L${headEnd - 30} ${MID - 11}a24 24 0 1 1 0 22L${s.nut} ${MID + h}Z"/><circle class="line" cx="${headEnd - 8}" cy="${MID}" r="9"/>`
       : `<path class="neck" d="M${s.nut} ${MID - h}L${s.nut + 26} ${MID - h - 14}H${headEnd}V${MID + h + 14}H${s.nut + 26}L${s.nut} ${MID + h}Z"/>`;
     out += line(s.nut, MID - h, s.nut, MID + h, "nut") + line(s.bridge, MID - bridgeHalf - 14, s.bridge, MID + bridgeHalf + 14, "nut");
+
+    if (capo && s.frets) {
+      const x = s.bridge + (s.nut - s.bridge) / 2 ** ((capo - 0.5) / 12);
+      out += line(x, MID - nutHalf - 12, x, MID + nutHalf + 12, "capo");
+    }
 
     const inHead = short ? n - 1 : n;
     const topRow = s.side ? inHead : Math.ceil(inHead / 2);
@@ -148,20 +155,28 @@ export class InstrumentView {
 
   /** Marks the string or key. `state` is "flat", "sharp", "good" or null. */
   mark(index, state, midi) {
-    if (this.keys) {
-      for (const key of this.keys) key.classList.toggle("on", midi !== null && Number(key.dataset.k) === ((midi % 12) + 12) % 12);
-      return;
-    }
+    if (this.keys) return this.press(midi === null ? [] : [midi]);
     if (this.current !== index) {
       const old = this.strings[this.current];
       if (old) this.bend(old, 0, 0);
       this.current = index;
     }
+    this.markAll(this.strings.map((_, i) => (i === index ? SIGN[state] ?? "" : null)));
+  }
+
+  /** One sign per string; null leaves the string unmarked. */
+  markAll(signs) {
     this.strings.forEach((s, i) => {
-      s.g.classList.toggle("on", i === index);
-      const text = i !== index ? "" : state === "flat" ? "↑" : state === "sharp" ? "↓" : state === "good" ? "✓" : "";
+      s.g.classList.toggle("on", signs[i] !== null);
+      const text = signs[i] ?? "";
       if (s.turn.textContent !== text) s.turn.textContent = text;
     });
+  }
+
+  /** Lights keys of the keyboard, whatever the octave. */
+  press(notes) {
+    const on = new Set(notes.map((m) => ((m % 12) + 12) % 12));
+    for (const key of this.keys) key.classList.toggle("on", on.has(Number(key.dataset.k)));
   }
 
   bend(s, size, now) {
@@ -184,4 +199,31 @@ export class InstrumentView {
     if (this.swing < 0.3 && before < 0.3 && !sounding) return;
     this.bend(s, this.swing, still ? 0 : now);
   }
+}
+
+/** A chord box: strings upright, first string of the tuning on the left. */
+export function drawChordBox(svg, { frets, barre }, names, label) {
+  const n = frets.length;
+  const pressed = frets.filter((f) => f > 0);
+  const from = pressed.length && Math.max(...pressed) > 4 ? Math.min(...pressed) : 1;
+  const rows = Math.max(4, pressed.length ? Math.max(...pressed) - from + 1 : 4);
+  const gap = n > 1 ? 210 / (n - 1) : 0;
+  const x = (i) => (n > 1 ? 60 + i * gap : 165);
+  const top = 48;
+  const step = 220 / rows;
+  const y = (f) => top + (f - from + 0.5) * step;
+  const r = Math.min(17, gap * 0.42 || 17, step * 0.42);
+  let out = "";
+  for (let i = 0; i < n; i++) out += line(x(i), top, x(i), top + rows * step, "grid");
+  for (let f = 0; f <= rows; f++) out += line(x(0), top + f * step, x(n - 1), top + f * step, "grid");
+  out += from === 1 ? line(x(0) - 2, top, x(n - 1) + 2, top, "nut") : `<text class="small" x="26" y="${y(from) + 8}">${from}</text>`;
+  if (barre) out += `<rect class="dot" x="${x(barre.from) - r}" y="${y(barre.fret) - r}" width="${x(barre.to) - x(barre.from) + 2 * r}" height="${2 * r}" rx="${r}"/>`;
+  frets.forEach((f, i) => {
+    if (f === null || f === 0) out += `<text class="small" x="${x(i)}" y="34">${f === null ? "×" : "○"}</text>`;
+    else if (!barre || f !== barre.fret) out += `<circle class="dot" cx="${x(i)}" cy="${y(f)}" r="${r}"/>`;
+    out += `<text class="small" x="${x(i)}" y="302">${names[i]}</text>`;
+  });
+  svg.setAttribute("viewBox", "0 0 320 320");
+  svg.setAttribute("aria-label", label);
+  svg.innerHTML = out;
 }

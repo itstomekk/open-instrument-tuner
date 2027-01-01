@@ -12,6 +12,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser()
 parser.add_argument("url", nargs="?")
 parser.add_argument("--shots")
+parser.add_argument("--mic-only", action="store_true", help="skip the page sizes and the demo")
 args = parser.parse_args()
 
 
@@ -99,8 +100,27 @@ with sync_playwright() as p:
     check("the played string is marked on the instrument", page.locator(".instrument .s.on").get_attribute("data-i") == "1" and page.locator(".instrument .s.on .turn").text_content() == "↑")
     browser.close()
 
+    # Real microphone path: F sharp on a guitar could be a slack A or a sharp E. Tapping A settles it.
+    browser = p.chromium.launch(args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
+                                      f"--use-file-for-fake-audio-capture={string_wav(92.4986)}"])
+    page = browser.new_page()
+    page.goto(args.url)
+    page.click("#mic")
+    page.wait_for_function("verdict.textContent === 'Which string?'", timeout=15000)
+    check("a string between two is asked about", page.locator(".instrument .s.on").count() == 2, page.inner_text("#detail"))
+    page.locator(".pick").nth(1).click()
+    page.wait_for_function("document.body.dataset.state === 'flat'", timeout=15000)
+    check("tapping it gives the right way", "Tune up" in page.inner_text("#verdict"), page.inner_text("#detail"))
+    # Stop while a microphone change is still waiting.
+    page.evaluate("""() => { const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = async (c) => { const s = await real(c); await new Promise(r => setTimeout(r, 800)); window.late = s; return s; };
+      device.dispatchEvent(new Event('change')); document.getElementById('stop').click(); }""")
+    page.wait_for_timeout(1800)
+    check("stop wins over a waiting microphone", page.is_visible("#mic") and page.evaluate("window.late.getTracks().every(t => t.readyState === 'ended')"))
+    browser.close()
+
     browser = p.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
-    for name, size, scheme in [("desktop", (1280, 860), "light"), ("phone", (390, 844), "light"), ("small", (320, 640), "dark"), ("landscape", (844, 390), "dark")]:
+    for name, size, scheme in [("desktop", (1280, 860), "light"), ("phone", (390, 844), "light"), ("small", (320, 640), "dark"), ("landscape", (844, 390), "dark")][: 0 if args.mic_only else None]:
         page = browser.new_page(viewport={"width": size[0], "height": size[1]}, color_scheme=scheme, device_scale_factor=2 if name == "phone" else 1)
         errors = errors_of(page)
         page.goto(args.url)
@@ -118,8 +138,54 @@ with sync_playwright() as p:
             check(f"{name}: demo {state}", r["state"] == state and fits(), f"{r['note']} {r['verdict']} | {r['detail']}")
             if shots:
                 page.screenshot(path=str(shots / f"{name}-{state}.png"), full_page=name != "landscape")
-        check(f"{name}: string is ticked", page.locator(".one.done").count() == 1)
+        # Ten plucks with the peg moving in between: never another string.
         if name == "desktop":
+            strays = page.evaluate("""async () => { const seen = new Set(); const e = document.getElementById('peg-input'); const end = performance.now() + 40000; let v = 0;
+              const turn = setInterval(() => { v = -v || 17; e.value = v; e.dispatchEvent(new Event('input')); }, 1700);
+              while (performance.now() < end) { seen.add(note.textContent + octave.textContent); await new Promise(requestAnimationFrame); }
+              clearInterval(turn); e.value = 0; e.dispatchEvent(new Event('input')); return [...seen]; }""")
+            check("a new pluck never shows another string", strays == ["A2"], str(strays))
+            page.wait_for_function("document.querySelectorAll('.one.done').length === 1", timeout=8000)
+        check(f"{name}: string is ticked", page.locator(".one.done").count() == 1)
+        for mode, wait in [("chords", "note.textContent === 'G' && document.querySelectorAll('#chord-trail li').length >= 2"),
+                           ("strum", "document.querySelectorAll('#strum-cells [data-state=flat], #strum-cells [data-state=sharp]').length === 2"),
+                           ("fret", "document.querySelectorAll('#fret-cells [data-state=sharp]').length >= 1")]:
+            page.click(f"#tab-{mode}")
+            try:
+                page.wait_for_function(wait, timeout=16000)
+                ok = True
+            except Exception:
+                ok = False
+            check(f"{name}: {mode} demo", ok and fits(), page.inner_text("#verdict") + " | " + page.inner_text("#detail"))
+            if shots:
+                page.screenshot(path=str(shots / f"{name}-{mode}.png"), full_page=name != "landscape")
+        page.click("#tab-tune")
+        if name == "desktop":
+            peg = lambda v: page.evaluate("v => { const e = document.getElementById('peg-input'); e.value = v; e.dispatchEvent(new Event('input')) }", v)
+            peg(0)
+            page.wait_for_function("document.querySelectorAll('.one.done').length === 1", timeout=8000)
+            peg(-20)
+            page.wait_for_function("document.querySelectorAll('.one.done').length === 0", timeout=8000)
+            check("a string that slips loses its tick", True)
+            page.wait_for_timeout(4200)
+            peg(-9)
+            page.wait_for_function("legend.textContent.startsWith('Dotted line: your last pluck, 20 cents low')", timeout=9000)
+            page.wait_for_timeout(600)
+            if shots:
+                page.screenshot(path=str(shots / "previous-pluck.png"))
+            check("the last pluck stays for comparison", True, page.text_content("#legend"))
+            peg(0)
+            page.check("#guide")
+            page.wait_for_function("document.getElementById('string-hint').textContent.startsWith('Step 3 of 6')", timeout=20000)
+            check("step by step moves on by itself", True)
+            page.wait_for_function("verdict.textContent === 'All in tune'", timeout=40000)
+            page.click("#to-strum")
+            check("then offers the strum check", page.is_visible("#strum-cells"))
+            page.click("#tab-tune")
+            page.uncheck("#guide")
+            page.select_option("#capo", "2")
+            check("capo raises the strings", page.locator(".pick").first.inner_text() == "F♯2", page.locator(".pick").first.inner_text())
+            page.select_option("#capo", "0")
             for inst in page.eval_on_selector_all("#instrument option", "o => o.map(x => x.value)"):
                 page.select_option("#instrument", inst)
                 if page.locator("#settings").is_visible():
@@ -151,15 +217,24 @@ with sync_playwright() as p:
             page.select_option("#style", "german")
             page.fill("#custom", "B1 E2 nope")
             check("bad tuning is flagged", page.get_attribute("#custom", "aria-invalid") == "true")
-            page.fill("#custom", "B1 E2 Bb2")
+            page.fill("#custom", "H1 E2 B2")
             check("custom tuning with H and B names", page.locator(".pick").all_inner_texts() == ["H1", "E2", "B2"], str(page.locator(".pick").all_inner_texts()))
             if shots:
                 page.screenshot(path=str(shots / "settings.png"))
+            page.fill("#custom-name", "Test tuning")
+            page.click("#save-tuning")
+            page.fill("#custom", "D2 A2 D3")
             page.click("dialog .main")
+            page.select_option("#tuning", label="Test tuning")
+            check("a saved tuning comes back", page.locator(".pick").all_inner_texts() == ["H1", "E2", "B2"])
             page.click("#stop")
             check("stop returns to the start buttons", page.is_visible("#mic"))
             page.reload()
-            check("settings survive a reload", page.input_value("#instrument") == "custom")
+            check("settings survive a reload", page.input_value("#instrument") == "custom" and page.locator(".pick").first.inner_text() == "H1")
+            page.goto(args.url + "?notes=C2-G2-D3&name=Fifths&a4=442")
+            check("a shared link opens its tuning", page.locator(".pick").all_inner_texts() == ["C2", "G2", "D3"] and page.locator("#tuning option:checked").inner_text() == "Fifths")
+            page.goto(args.url)
+            check("and leaves the visitor's own choice alone", page.locator(".pick").first.inner_text() == "H1" and page.evaluate("JSON.parse(localStorage['open-instrument-tuner']).a4") == 440)
         check(f"{name}: no errors", not errors, str(errors))
         page.close()
     browser.close()

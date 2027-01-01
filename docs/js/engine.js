@@ -35,14 +35,16 @@ export class Engine {
     return this.ctx.sampleRate;
   }
 
-  async startMic(deviceId = "") {
+  /** `wanted` is asked after every wait: the player may have pressed Stop meanwhile. */
+  async startMic(deviceId = "", wanted = () => true) {
     if (!navigator.mediaDevices?.getUserMedia) throw new DOMException("No microphone access", "NotSupportedError");
     // Phone "voice" processing bends and gates sustained notes, so ask for none of it.
     const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 };
     if (deviceId) audio.deviceId = { exact: deviceId };
     const stream = await navigator.mediaDevices.getUserMedia({ audio });
     try {
-      await this.open();
+      if (wanted()) await this.open();
+      if (!wanted()) throw new DOMException("Stopped", "AbortError");
     } catch (error) {
       stream.getTracks().forEach((t) => t.stop());
       throw error;
@@ -57,9 +59,13 @@ export class Engine {
     this.source = "mic";
   }
 
-  /** A silent synthetic string that goes through the same analysis as the microphone. */
-  async startDemo(freq, cents) {
+  /**
+   * Silent synthetic strings that go through the same analysis as the microphone.
+   * `score(k)` returns the notes of the k-th pluck as [{ freq, cents }].
+   */
+  async startDemo(score, wanted = () => true) {
     await this.open();
+    if (!wanted()) throw new DOMException("Stopped", "AbortError");
     this.stop();
     const n = 16;
     const real = new Float32Array(n);
@@ -68,35 +74,55 @@ export class Engine {
       imag[h] = Math.sin(h * 0.6) / h ** 1.25;
       real[h] = (0.3 * Math.cos(h * 1.9)) / h ** 1.6;
     }
-    this.osc = new OscillatorNode(this.ctx, { frequency: freq, detune: cents, periodicWave: new PeriodicWave(this.ctx, { real, imag }) });
-    this.node = new GainNode(this.ctx, { gain: 0 });
-    this.osc.connect(this.node).connect(this.input);
-    this.osc.start();
+    this.wave = new PeriodicWave(this.ctx, { real, imag });
+    this.node = new GainNode(this.ctx, { gain: 1 });
+    this.node.connect(this.input);
+    this.voices = [];
     this.source = "demo";
-    this.pluck();
-    this.pluckTimer = setInterval(() => this.pluck(), 4000);
+    let k = 0;
+    const next = () => this.pluck(score(k++));
+    next();
+    this.pluckTimer = setInterval(next, 4000);
   }
 
-  pluck() {
-    const g = this.node.gain;
+  pluck(notes) {
     const t = this.ctx.currentTime;
-    g.cancelScheduledValues(t);
-    g.setTargetAtTime(0.28, t, 0.004);
-    g.setTargetAtTime(0.05, t + 0.05, 1.5);
+    this.damp(t);
+    this.voices = notes.map(({ freq, cents = 0 }, i) => {
+      const at = t + 0.03 + i * 0.015;
+      const osc = new OscillatorNode(this.ctx, { frequency: freq, detune: cents, periodicWave: this.wave });
+      const gain = new GainNode(this.ctx, { gain: 0 });
+      gain.gain.setTargetAtTime(0.28 / Math.sqrt(notes.length), at, 0.004);
+      gain.gain.setTargetAtTime(0.05 / Math.sqrt(notes.length), at + 0.05, 1.5);
+      osc.connect(gain).connect(this.node);
+      osc.start(at);
+      return { osc, gain };
+    });
   }
 
+  damp(t) {
+    for (const { osc, gain } of this.voices ?? []) {
+      gain.gain.cancelScheduledValues(t);
+      gain.gain.setTargetAtTime(0, t, 0.006);
+      osc.stop(t + 0.05);
+    }
+    this.voices = [];
+  }
+
+  /** Changes the single string of the tuning demo while it sounds. */
   setDemo(freq, cents) {
-    if (this.source !== "demo") return;
-    this.osc.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.01);
-    this.osc.detune.setTargetAtTime(cents, this.ctx.currentTime, 0.05);
+    if (this.source !== "demo" || this.voices.length !== 1) return;
+    const { osc } = this.voices[0];
+    osc.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.01);
+    osc.detune.setTargetAtTime(cents, this.ctx.currentTime, 0.05);
   }
 
   stop() {
     clearInterval(this.pluckTimer);
+    if (this.voices?.length) this.damp(this.ctx.currentTime);
     this.node?.disconnect();
-    this.osc?.stop();
     this.stream?.getTracks().forEach((t) => t.stop());
-    this.node = this.osc = this.stream = null;
+    this.node = this.stream = null;
     this.source = null;
   }
 
@@ -115,8 +141,8 @@ export class Engine {
     return this.ring[i & (RING - 1)] * (1 - f) + this.ring[(i + 1) & (RING - 1)] * f;
   }
 
-  /** Plays a plucked reference note. The tuner should not listen until it ends. */
-  async playReference(freq, seconds = 3) {
+  /** Plays reference notes, strummed. The tuner should not listen until they end. */
+  async playReference(freqs, seconds = 3) {
     await this.open();
     this.stopReference();
     const rate = this.sampleRate;
@@ -124,13 +150,16 @@ export class Engine {
     const buffer = this.ctx.createBuffer(1, length, rate);
     const out = buffer.getChannelData(0);
     let peak = 0;
-    for (let h = 1; h <= 16 && h * freq < rate / 2.2; h++) {
-      const w = (2 * Math.PI * freq * h) / rate;
-      const decay = (0.7 + 0.28 * h) / rate;
-      // Small speakers cannot play deep fundamentals; the overtones carry the pitch.
-      const a = 1 / h ** (freq < 130 ? 0.8 : 1.3);
-      for (let i = 0; i < length; i++) out[i] += a * Math.exp(-i * decay) * Math.sin(w * i);
-    }
+    freqs.forEach((freq, k) => {
+      const from = Math.floor(k * 0.03 * rate);
+      for (let h = 1; h <= 16 && h * freq < rate / 2.2; h++) {
+        const w = (2 * Math.PI * freq * h) / rate;
+        const decay = (0.7 + 0.28 * h) / rate;
+        // Small speakers cannot play deep fundamentals; the overtones carry the pitch.
+        const a = 1 / h ** (freq < 130 ? 0.8 : 1.3);
+        for (let i = from; i < length; i++) out[i] += a * Math.exp((from - i) * decay) * Math.sin(w * (i - from));
+      }
+    });
     for (const v of out) peak = Math.max(peak, Math.abs(v));
     for (let i = 0; i < length; i++) {
       out[i] *= (0.6 / peak) * Math.min(1, i / (rate * 0.004)) * Math.min(1, (length - i) / (rate * 0.15));

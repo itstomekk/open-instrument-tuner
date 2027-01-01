@@ -16,11 +16,25 @@ Play a string. The page tells you which note it is, whether to **tune up** or **
 
 The answer **stays on the screen** after the note fades, until you play the next one.
 
-You do not choose the string. The page finds the closest one, marks it on a **picture of your instrument** and shows which peg to turn. A sliding strip of note names shows which of all twelve notes you are nearest to.
+You do not choose the string. The page finds the closest one, marks it on a **picture of your instrument** and shows which peg to turn. If a string is so slack that it could be either of two, the page asks instead of guessing. A sliding strip of note names shows which of all twelve notes you are nearest to.
 
-The large white line is your own sound, cut to the length of the target note and drawn over itself. It drifts left when the string is too low and right when it is too high. The slower it moves, the closer you are.
+The large white line is your own sound, cut to the length of the target note and drawn over itself. It drifts left when the string is too low and right when it is too high. The slower it moves, the closer you are. The dotted line is your previous pluck, so you can see whether turning the peg helped.
 
 ![The same screen in green: "In tune"](.github/readme/in-tune.jpg)
+
+## 🎶 Four things it can do
+
+**Tune.** One string at a time. Turn on **Step by step** and it leads you from the first string to the last.
+
+**Chords.** Strum and it names the chord and shows a way to play it. Major, minor, 7, major 7, minor 7 and power chords. You can also look up a chord, hear it and see other fingerings.
+
+![Chord mode: a strummed chord is named, with a chord box showing where the fingers go](.github/readme/chords.jpg)
+
+**All strings.** Strum every open string once and see which ones to fix.
+
+![All strings mode: six boxes, four green, one marked up and one marked down](.github/readme/all-strings.jpg)
+
+**12th fret.** Play a string open, then at fret 12. The page tells you whether the instrument stays in tune higher up the neck, and which way to move the saddle if it does not.
 
 ## 🎻 Instruments
 
@@ -34,10 +48,12 @@ The large white line is your own sound, cut to the length of the target note and
 | Banjo | 5-string open G, tenor |
 | Bouzouki | Irish, Greek |
 | Any instrument | every note from about 27 to 4500 Hz: voice, piano, flute, shown on a keyboard. Also written pitch for B♭, E♭ and F instruments |
-| My own tuning | type the notes, for example `D2 A2 D3 G3 B3 E4` |
+| My own tuning | type the notes, for example `D2 A2 D3 G3 B3 E4`, and save them under a name |
 
 ## 👀 Also on the page
 
+- **Capo**: choose the fret and the targets move with it.
+- **Copy link**: sends a tuning to someone else. It does not change their own settings.
 - **Hear**: plays the right note for each string.
 - **Last 10 seconds**: a graph of your pitch, so you can see a string slip.
 - **Spectrum**: the live frequencies, with the note's overtones marked.
@@ -50,12 +66,15 @@ The large white line is your own sound, cut to the length of the target note and
 
 <img src=".github/readme/phone.jpg" width="280" alt="The tuner on a phone, tuning a ukulele">
 
-Links can open a tuning directly: [`?instrument=ukulele`](https://itstomekk.github.io/open-instrument-tuner/?instrument=ukulele), [`?instrument=guitar&tuning=drop-d`](https://itstomekk.github.io/open-instrument-tuner/?instrument=guitar&tuning=drop-d), [`?instrument=violin&a4=442`](https://itstomekk.github.io/open-instrument-tuner/?instrument=violin&a4=442).
+Links can open a tuning or a mode directly: [`?instrument=ukulele`](https://itstomekk.github.io/open-instrument-tuner/?instrument=ukulele), [`?instrument=guitar&tuning=drop-d`](https://itstomekk.github.io/open-instrument-tuner/?instrument=guitar&tuning=drop-d), [`?instrument=violin&a4=442`](https://itstomekk.github.io/open-instrument-tuner/?instrument=violin&a4=442), [`?capo=2`](https://itstomekk.github.io/open-instrument-tuner/?capo=2), [`?mode=chords`](https://itstomekk.github.io/open-instrument-tuner/?mode=chords) (also `strum` and `fret`), [`?notes=C2-G2-D3-G3-C4-D4&name=My+tuning`](https://itstomekk.github.io/open-instrument-tuner/?notes=C2-G2-D3-G3-C4-D4&name=My+tuning).
 
 ## 📏 How accurate is it?
 
 - On generated tones, every semitone from B0 to C8 was within 0.2 cents. A cent is 1/100 of a semitone.
 - On 38 recordings of real guitars, basses, violin and cello, it found the right note in the right octave in all 4126 readings.
+
+- Chords: 367 of 396 test strums were named exactly right. They were mixed from recorded single notes of three guitars, 33 chords in four conditions each. Most mistakes were a major 7 or a power chord named as the plain major chord. The method was adjusted on the same recordings, so expect less in a real room.
+- All strings: in 40 mixed strums the error was at most 5 cents. Use it as a quick check, then tune the marked strings one at a time.
 
 Your microphone and room matter more than these numbers. Play one string at a time and mute the others.
 
@@ -67,7 +86,9 @@ The sound is analysed on your device. Nothing is recorded or sent. There is no a
 
 - You choose the instrument from the list. The page does not guess it from the sound.
 - The arrow at the peg means tighten or loosen. Which way that turns depends on how the string is wound.
-- One note at a time. It does not read chords.
+- Tune and 12th fret listen to one note at a time.
+- Chord mode hears notes, not fingers. The fingering it shows is a suggestion, and it does not know other chord types such as sus4 or 9.
+- In All strings, a muted string can seem to sound, because another string has an overtone at the same pitch.
 - Equal temperament only.
 - Very quiet unplugged electric guitars need the microphone close to the strings.
 - Some Bluetooth headsets cut low notes. Use the built-in microphone for bass.

@@ -30,6 +30,13 @@ export class StringView {
     this.traces = [];
     this.gain = 0;
     this.peak = 0.01;
+    this.ghost = null; // the pluck before this one: { shape, drift, since }
+    this.kept = null;
+  }
+
+  /** Remembers the pluck that just ended. `drift` is in periods per second. */
+  remember(drift) {
+    this.ghost = this.kept && { shape: this.kept, drift, since: performance.now() };
   }
 
   draw(engine, target, sounding) {
@@ -52,6 +59,7 @@ export class StringView {
       }
       this.peak = Math.max(peak, this.peak * 0.985, 0.002);
       this.traces.push(trace);
+      if (sounding) this.kept = trace;
     } else {
       this.traces.shift();
     }
@@ -69,6 +77,7 @@ export class StringView {
       g.stroke();
       return;
     }
+    if (this.ghost && !this.hideGhost) this.drawGhost(g, w, mid, amp);
     this.traces.forEach((trace, n) => {
       const age = (n + 1) / this.traces.length;
       g.globalAlpha = age === 1 ? 1 : 0.05 + 0.22 * age * age;
@@ -85,6 +94,29 @@ export class StringView {
       g.stroke();
     });
     g.globalAlpha = 1;
+  }
+
+  /** The earlier pluck, still moving at its own speed, for comparison. */
+  drawGhost(g, w, mid, amp) {
+    const { shape, drift, since } = this.ghost;
+    const last = shape.length - 1;
+    const period = last / 2;
+    const shift = still.matches ? 0 : ((performance.now() - since) / 1000) * drift * period;
+    const peak = shape.reduce((m, v) => Math.max(m, Math.abs(v)), 0.001);
+    g.save();
+    g.globalAlpha = 0.6;
+    g.lineWidth = 2;
+    g.setLineDash([3, 7]);
+    g.beginPath();
+    for (let i = 0; i <= last; i++) {
+      const x = i / last;
+      const pinned = Math.sin((Math.min(1, Math.min(x, 1 - x) / 0.12) * Math.PI) / 2);
+      const at = (((i - shift) % period) + period) % period;
+      const y = mid - (shape[Math.floor(at)] / peak) * amp * 0.8 * pinned;
+      i ? g.lineTo(x * w, y) : g.moveTo(0, y);
+    }
+    g.stroke();
+    g.restore();
   }
 }
 

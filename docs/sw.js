@@ -1,9 +1,9 @@
 // Network first, so updates arrive at once. The saved copy is only for being offline.
-const CACHE = "open-instrument-tuner-2";
+const CACHE = "open-instrument-tuner-3";
 const FILES = [
   "./", "style.css", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png",
   "fonts/instrument-sans-latin-wdth-normal.woff2",
-  "js/app.js", "js/engine.js", "js/worklet.js", "js/dsp.js", "js/music.js", "js/draw.js", "js/instrument.js",
+  "js/app.js", "js/engine.js", "js/worklet.js", "js/dsp.js", "js/music.js", "js/draw.js", "js/instrument.js", "js/chords.js", "js/modes.js",
   "js/vendor/pitchy.js", "js/vendor/fft.js",
 ];
 self.addEventListener("install", (e) => {

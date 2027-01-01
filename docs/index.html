@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Open Instrument Tuner: free online tuner for guitar, bass, ukulele and strings</title>
-<meta name="description" content="Free tuner in your browser. Play a note and it says tune up or tune down. When the picture of the string stands still, you are in tune. Audio never leaves your device.">
+<meta name="description" content="Free tuner in your browser. Play a note and it says tune up or tune down. Names chords too. When the picture of the string stands still, you are in tune. Audio never leaves your device.">
 <link rel="canonical" href="https://itstomekk.github.io/open-instrument-tuner/">
 <meta property="og:title" content="Open Instrument Tuner: see the string stand still">
 <meta property="og:description" content="Play a note. When the string stands still, you are in tune.">
-<meta property="og:image" content="https://itstomekk.github.io/open-instrument-tuner/icons/share.png?v=20261231">
+<meta property="og:image" content="https://itstomekk.github.io/open-instrument-tuner/icons/share.png?v=20261231b">
 <meta property="og:url" content="https://itstomekk.github.io/open-instrument-tuner/">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
@@ -32,19 +32,29 @@
       <button id="open-settings" class="quiet" type="button">Settings</button>
     </header>
 
+    <nav class="tabs" aria-label="What to do">
+      <button id="tab-tune" type="button">Tune</button>
+      <button id="tab-chords" type="button">Chords</button>
+      <button id="tab-strum" type="button">All strings</button>
+      <button id="tab-fret" type="button">12th fret</button>
+    </nav>
+
     <div class="reading">
       <p class="note" aria-hidden="true"><span id="note">–</span><sup id="accidental"></sup><sub id="octave"></sub></p>
       <div class="verdict">
-        <p id="verdict" role="status">Ready to listen</p>
+        <p id="verdict">Ready to listen</p>
         <p id="detail">Turn on the microphone, then play one string at a time.</p>
+        <p id="spoken" class="sr" role="status"></p>
         <dl class="numbers">
           <div><dt>You</dt><dd id="hz">–</dd></div>
           <div><dt>Target</dt><dd id="target">–</dd></div>
         </dl>
       </div>
       <svg id="instrument-view" class="instrument" role="img"></svg>
+      <svg id="diagram" class="instrument diagram" role="img" hidden></svg>
     </div>
 
+    <div id="view-tune" class="view">
     <canvas id="string" class="string" role="img" aria-label="Picture of the string. It stands still when the note is in tune."></canvas>
 
     <p class="legend" id="legend" hidden>The string drifts left when it is too low and right when it is too high. In tune, it stands still.</p>
@@ -55,6 +65,27 @@
       <div id="zone" class="zone"></div>
       <div class="ticks" id="ticks"></div>
       <div id="needle" class="needle"></div>
+    </div>
+
+    </div>
+
+    <div id="view-chords" class="view other" hidden>
+      <div class="row">
+        <button id="hear-chord" class="quiet" type="button">Hear it</button>
+        <button id="other-shape" class="quiet" type="button">Another fingering</button>
+        <span class="lookup">
+          <label><span>Look up</span> <select id="chord-root"></select></label>
+          <label><span class="sr">Chord type</span><select id="chord-type"></select></label>
+        </span>
+      </div>
+      <ol id="chord-trail" class="trail" aria-label="Chords you played" hidden></ol>
+    </div>
+    <div id="view-strum" class="view other" hidden>
+      <div id="strum-cells" class="cells"></div>
+    </div>
+    <div id="view-fret" class="view other" hidden>
+      <div id="fret-cells" class="cells"></div>
+      <div class="row"><button id="fret-again" class="quiet" type="button">Start again</button></div>
     </div>
 
     <div class="start" id="start">
@@ -69,11 +100,16 @@
 
   <section class="strings" id="strings-section" aria-label="Strings">
     <div id="strings" class="string-row"></div>
-    <p class="hint" id="string-hint"></p>
+    <p class="hint"><span id="string-hint"></span> <button id="to-strum" class="link" type="button" hidden>Check all strings</button></p>
+    <div class="tools">
+      <label class="check"><input id="guide" type="checkbox"> Step by step</label>
+      <label><span class="sr">Capo</span><select id="capo"></select></label>
+      <button id="copy-link" class="link" type="button">Copy link to this tuning</button>
+    </div>
   </section>
 
   <section class="panels">
-    <figure>
+    <figure id="history-panel">
       <figcaption>Last 10 seconds <span>cents from the target</span></figcaption>
       <canvas id="history" role="img" aria-label="Pitch over the last ten seconds"></canvas>
     </figure>
@@ -116,7 +152,11 @@
     <label class="field">My own tuning
       <input id="custom" type="text" autocomplete="off" spellcheck="false" aria-describedby="custom-help">
     </label>
-    <p id="custom-help" class="help">Notes with octave numbers, for example D2 A2 D3 G3 B3 E4. Write B♭ as Bb. H also works for B.</p>
+    <p id="custom-help" class="help"></p>
+    <label class="field">Name it
+      <span class="with-unit"><input id="custom-name" type="text" maxlength="40" autocomplete="off"><button id="save-tuning" type="button">Save</button></span>
+    </label>
+    <p class="help"><span id="custom-note" role="status"></span> <button id="delete-tuning" class="link" type="button" hidden>Delete this tuning</button></p>
     <button class="main" type="submit">Done</button>
   </form>
 </dialog>

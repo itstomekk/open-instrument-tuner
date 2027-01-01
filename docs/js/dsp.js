@@ -149,6 +149,8 @@ export class PitchSmoother {
     const [a, b] = this.recent.slice(-2);
     if (this.value === null || Math.abs(x - this.value) > 80) {
       if (Math.abs(a - b) > 40) return this.value === null ? null : 2 ** (this.value / 1200);
+      // Leaving a note that was being read takes three frames that agree.
+      if (this.value !== null && (n < 3 || Math.abs(this.recent[n - 3] - b) > 40)) return 2 ** (this.value / 1200);
       this.recent = [a, b];
       this.value = (a + b) / 2;
     } else {

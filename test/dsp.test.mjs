@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PitchTracker, PitchSmoother, centsBetween } from "../docs/js/dsp.js";
-import { INSTRUMENTS, parseNote, parseTuning, noteName, midiToFreq, findTarget, listeningRange } from "../docs/js/music.js";
+import { Spectrum, ChordListener, scoreChords, checkStrum, fingerings, CHORD_TYPES } from "../docs/js/chords.js";
+import { INSTRUMENTS, parseNote, parseTuning, formatTuning, noteName, midiToFreq, findTarget, listeningRange } from "../docs/js/music.js";
 
 // Repeatable noise.
 function random(seed) {
@@ -77,6 +78,7 @@ test("the smoother ignores one bad frame and follows a new note", () => {
   assert.ok(Math.abs(centsBetween(s.push(220), 110)) < 1);
   for (let i = 0; i < 6; i++) s.push(110);
   s.push(146.83);
+  assert.ok(Math.abs(centsBetween(s.push(146.83), 110)) < 1);
   assert.ok(Math.abs(centsBetween(s.push(146.83), 146.83)) < 1);
 });
 
@@ -101,4 +103,92 @@ test("targets: nearest string, locked string, harmonics, chromatic", () => {
   assert.equal(findTarget(441, null, 440).midi, 69);
   const { min, max } = listeningRange(guitar, 440);
   assert.ok(min > 50 && min < 60 && max > 659);
+});
+
+test("typed notes follow the chosen note names", () => {
+  assert.equal(parseNote("B2", "german"), 46);
+  assert.equal(parseNote("H2", "german"), 47);
+  assert.equal(parseNote("B2"), 47);
+  assert.equal(parseNote("Fis3", "german"), 54);
+  assert.equal(parseNote("La4", "solfege"), 69);
+  assert.equal(parseNote("Cb4"), 59);
+  const all = Array.from({ length: 60 }, (_, i) => 30 + i);
+  for (const style of ["english", "german", "solfege"]) {
+    for (const n of all) assert.deepEqual(parseTuning(formatTuning([n], style), style), [n], `${style} ${n}`);
+  }
+});
+
+test("a string between two others is not guessed", () => {
+  const guitar = INSTRUMENTS[0].tunings[0].notes;
+  assert.deepEqual(findTarget(midiToFreq(42), guitar, 440).either, [0, 1]); // A2 slack at F sharp
+  assert.equal(findTarget(midiToFreq(42), guitar, 440, 1).either, undefined);
+  assert.equal(findTarget(midiToFreq(37), guitar, 440).either, undefined); // below the lowest: no doubt
+  assert.equal(findTarget(midiToFreq(44.5), guitar, 440).either, undefined);
+  assert.ok(listeningRange(guitar, 440, 5).max > 3 * midiToFreq(64));
+});
+
+const strum = (notes, cents = []) => {
+  const out = new Float32Array(60000);
+  notes.forEach((m, i) => {
+    const one = pluck(midiToFreq(m + (cents[i] ?? 0) / 100), 48000, 60000, { stiffness: 0.00003, noise: 0.01, level: 0.05 });
+    const from = i * 700;
+    for (let n = from; n < out.length; n++) out[n] += one[n - from];
+  });
+  return out;
+};
+const nameOf = (samples) => {
+  const spectrum = new Spectrum(48000, 16384);
+  const listener = new ChordListener();
+  let answer = null;
+  for (let at = 4500; at + spectrum.size <= samples.length; at += 2900) answer = listener.push(scoreChords(spectrum.measure(samples.subarray(at)))) ?? answer;
+  return typeof answer === "object" && answer ? `${answer.root}${answer.type}` : answer;
+};
+
+test("generated guitar chords are named", () => {
+  const guitar = INSTRUMENTS[0].tunings[0].notes;
+  let right = 0, n = 0;
+  const missed = [];
+  for (const root of [0, 2, 4, 7, 9]) {
+    for (const type of ["", "m", "7", "m7", "maj7"]) {
+      const { frets } = fingerings(guitar, root, type)[0];
+      const got = nameOf(strum(frets.map((f, i) => (f === null ? null : guitar[i] + f)).filter((m) => m !== null)));
+      n++;
+      if (got === `${root}${type}`) right++;
+      else missed.push(`${root}${type}>${got}`);
+    }
+  }
+  console.log(`  ${right} of ${n}. ${missed.join(" ")}`);
+  assert.ok(right / n >= 0.9);
+});
+
+test("a single note is not called a chord", () => {
+  for (let m = 40; m <= 76; m += 3) assert.ok(["one", "unsure", null].includes(nameOf(strum([m]))), `${m} ${nameOf(strum([m]))}`);
+});
+
+test("one strum shows which strings are off", () => {
+  const guitar = INSTRUMENTS[0].tunings[0].notes;
+  const spectrum = new Spectrum(48000, 32768);
+  const off = [0, -16, 2, 13, 0, -20];
+  const { one, strings } = checkStrum(spectrum.measure(strum(guitar, off).subarray(6000)), guitar);
+  assert.equal(one, false);
+  strings.forEach((s, i) => assert.ok(s && Math.abs(s.cents - off[i]) < 6, `${i}: ${s?.cents} for ${off[i]}`));
+  assert.equal(checkStrum(spectrum.measure(strum([45]).subarray(6000)), guitar).one, true);
+});
+
+test("fingerings exist, contain the chord and need four fingers at most", () => {
+  for (const [id, t] of [["guitar", 0], ["guitar", 5], ["guitar", 9], ["ukulele", 0], ["mandolin", 0], ["bouzouki", 0]]) {
+    const { notes } = INSTRUMENTS.find((i) => i.id === id).tunings[t];
+    for (let root = 0; root < 12; root++) {
+      for (const [type, { steps }] of Object.entries(CHORD_TYPES)) {
+        const list = fingerings(notes, root, type);
+        assert.ok(list.length, `${id} ${root}${type}`);
+        for (const { frets } of list) {
+          const heard = frets.flatMap((f, i) => (f === null ? [] : [(notes[i] + f - root + 120) % 12]));
+          assert.ok(heard.every((s) => steps.includes(s)));
+          assert.ok(heard.includes(0));
+        }
+      }
+    }
+  }
+  assert.deepEqual(fingerings([67, 60, 64, 69], 0, "")[0].frets, [0, 0, 0, 3]);
 });
